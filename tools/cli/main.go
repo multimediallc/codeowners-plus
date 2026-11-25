@@ -259,7 +259,7 @@ func unownedFilesWithFormat(repo string, targets []string, depth int, dirsOnly b
 	if repoStat, err := os.Lstat(repo); err != nil || !repoStat.IsDir() {
 		return fmt.Errorf("root is not a directory: %s", repo)
 	}
-	if gitStat, err := os.Stat(filepath.Join(repo, ".git")); err != nil || !gitStat.IsDir() {
+	if !isGitRepo(repo) {
 		return fmt.Errorf("root is not a Git repository: %s", repo)
 	}
 
@@ -414,7 +414,7 @@ func fileOwner(repo string, targets []string, format OutputFormat) error {
 	if repoStat, err := os.Lstat(repo); err != nil || !repoStat.IsDir() {
 		return fmt.Errorf("root is not a directory: %s", repo)
 	}
-	if gitStat, err := os.Stat(filepath.Join(repo, ".git")); err != nil || !gitStat.IsDir() {
+	if !isGitRepo(repo) {
 		return fmt.Errorf("root is not a Git repository: %s", repo)
 	}
 
@@ -456,7 +456,7 @@ func generateOwnershipMap(repo string, mapBy string) error {
 	if repoStat, err := os.Lstat(repo); err != nil || !repoStat.IsDir() {
 		return fmt.Errorf("root is not a directory: %s", repo)
 	}
-	if gitStat, err := os.Stat(filepath.Join(repo, ".git")); err != nil || !gitStat.IsDir() {
+	if !isGitRepo(repo) {
 		return fmt.Errorf("root is not a Git repository: %s", repo)
 	}
 
@@ -551,7 +551,7 @@ func validateCodeowners(repo string, target string) error {
 	if repoStat, err := os.Lstat(repo); err != nil || !repoStat.IsDir() {
 		return fmt.Errorf("root is not a directory: %s", repo)
 	}
-	if gitStat, err := os.Stat(filepath.Join(repo, ".git")); err != nil || !gitStat.IsDir() {
+	if !isGitRepo(repo) {
 		return fmt.Errorf("root is not a Git repository: %s", repo)
 	}
 	target = filepath.Join(repo, target)
@@ -602,4 +602,12 @@ func validateCodeowners(repo string, target string) error {
 		return fmt.Errorf("\n%s", strings.ReplaceAll(warningBuffer.String(), "WARNING: ", ""))
 	}
 	return nil
+}
+
+// isGitRepo reports whether repo is the root of a Git checkout. A linked worktree
+// or a submodule checkout has a `.git` file pointing at its Git directory rather
+// than a `.git` directory, so either counts.
+func isGitRepo(repo string) bool {
+	_, err := os.Stat(filepath.Join(repo, ".git"))
+	return err == nil
 }
