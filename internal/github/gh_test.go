@@ -1384,6 +1384,7 @@ func TestUpdateComment(t *testing.T) {
 }
 
 func TestContainsValidBypassApproval(t *testing.T) {
+	const headSHA = "head-sha"
 	tt := []struct {
 		name         string
 		reviews      []*github.PullRequestReview
@@ -1396,9 +1397,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "admin user with bypass text",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:   github.Ptr[int64](123),
-					Body: github.Ptr("🔓 Codeowners Bypass Approved by admin"),
-					User: &github.User{Login: github.Ptr("admin-user")},
+					ID:       github.Ptr[int64](123),
+					Body:     github.Ptr("🔓 Codeowners Bypass Approved by admin"),
+					State:    github.Ptr("APPROVED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1410,9 +1413,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "allowed user with bypass text",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:   github.Ptr[int64](124),
-					Body: github.Ptr("Emergency bypass - codeowners bypass"),
-					User: &github.User{Login: github.Ptr("emergency-user")},
+					ID:       github.Ptr[int64](124),
+					Body:     github.Ptr("Emergency bypass - codeowners bypass"),
+					State:    github.Ptr("APPROVED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("emergency-user")},
 				},
 			},
 			allowedUsers: []string{"emergency-user"},
@@ -1424,9 +1429,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "non-admin user with bypass text",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:   github.Ptr[int64](125),
-					Body: github.Ptr("codeowners bypass"),
-					User: &github.User{Login: github.Ptr("regular-user")},
+					ID:       github.Ptr[int64](125),
+					Body:     github.Ptr("codeowners bypass"),
+					State:    github.Ptr("APPROVED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("regular-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1438,9 +1445,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "admin user without bypass text",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:   github.Ptr[int64](126),
-					Body: github.Ptr("LGTM"),
-					User: &github.User{Login: github.Ptr("admin-user")},
+					ID:       github.Ptr[int64](126),
+					Body:     github.Ptr("LGTM"),
+					State:    github.Ptr("APPROVED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1452,9 +1461,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "case insensitive bypass text",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:   github.Ptr[int64](127),
-					Body: github.Ptr("CODEOWNERS BYPASS"),
-					User: &github.User{Login: github.Ptr("admin-user")},
+					ID:       github.Ptr[int64](127),
+					Body:     github.Ptr("CODEOWNERS BYPASS"),
+					State:    github.Ptr("APPROVED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1466,14 +1477,128 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "multiple reviews with one bypass",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:   github.Ptr[int64](128),
-					Body: github.Ptr("LGTM"),
-					User: &github.User{Login: github.Ptr("regular-user")},
+					ID:       github.Ptr[int64](128),
+					Body:     github.Ptr("LGTM"),
+					State:    github.Ptr("APPROVED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("regular-user")},
 				},
 				{
-					ID:   github.Ptr[int64](129),
-					Body: github.Ptr("codeowners bypass"),
-					User: &github.User{Login: github.Ptr("admin-user")},
+					ID:       github.Ptr[int64](129),
+					Body:     github.Ptr("codeowners bypass"),
+					State:    github.Ptr("APPROVED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("admin-user")},
+				},
+			},
+			allowedUsers: []string{},
+			adminUsers:   []string{"admin-user"},
+			expected:     true,
+			expectError:  false,
+		},
+		{
+			name: "bypass text in a commented review",
+			reviews: []*github.PullRequestReview{
+				{
+					ID:       github.Ptr[int64](140),
+					Body:     github.Ptr("codeowners bypass"),
+					State:    github.Ptr("COMMENTED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("admin-user")},
+				},
+			},
+			allowedUsers: []string{},
+			adminUsers:   []string{"admin-user"},
+			expected:     false,
+			expectError:  false,
+		},
+		{
+			name: "bypass text in a changes requested review",
+			reviews: []*github.PullRequestReview{
+				{
+					ID:       github.Ptr[int64](141),
+					Body:     github.Ptr("codeowners bypass"),
+					State:    github.Ptr("CHANGES_REQUESTED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("admin-user")},
+				},
+			},
+			allowedUsers: []string{},
+			adminUsers:   []string{"admin-user"},
+			expected:     false,
+			expectError:  false,
+		},
+		{
+			name: "dismissed bypass approval",
+			reviews: []*github.PullRequestReview{
+				{
+					ID:       github.Ptr[int64](142),
+					Body:     github.Ptr("codeowners bypass"),
+					State:    github.Ptr("DISMISSED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("admin-user")},
+				},
+			},
+			allowedUsers: []string{},
+			adminUsers:   []string{"admin-user"},
+			expected:     false,
+			expectError:  false,
+		},
+		{
+			name: "bypass approval of an older commit",
+			reviews: []*github.PullRequestReview{
+				{
+					ID:       github.Ptr[int64](143),
+					Body:     github.Ptr("codeowners bypass"),
+					State:    github.Ptr("APPROVED"),
+					CommitID: github.Ptr("old-sha"),
+					User:     &github.User{Login: github.Ptr("admin-user")},
+				},
+			},
+			allowedUsers: []string{},
+			adminUsers:   []string{"admin-user"},
+			expected:     false,
+			expectError:  false,
+		},
+		{
+			name: "later approval without bypass text replaces the bypass",
+			reviews: []*github.PullRequestReview{
+				{
+					ID:       github.Ptr[int64](145),
+					Body:     github.Ptr("LGTM"),
+					State:    github.Ptr("APPROVED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("admin-user")},
+				},
+				{
+					ID:       github.Ptr[int64](144),
+					Body:     github.Ptr("codeowners bypass"),
+					State:    github.Ptr("APPROVED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("admin-user")},
+				},
+			},
+			allowedUsers: []string{},
+			adminUsers:   []string{"admin-user"},
+			expected:     false,
+			expectError:  false,
+		},
+		{
+			name: "bypass approval of the head commit after an older approval",
+			reviews: []*github.PullRequestReview{
+				{
+					ID:       github.Ptr[int64](147),
+					Body:     github.Ptr("codeowners bypass"),
+					State:    github.Ptr("APPROVED"),
+					CommitID: github.Ptr(headSHA),
+					User:     &github.User{Login: github.Ptr("admin-user")},
+				},
+				{
+					ID:       github.Ptr[int64](146),
+					Body:     github.Ptr("LGTM"),
+					State:    github.Ptr("APPROVED"),
+					CommitID: github.Ptr("old-sha"),
+					User:     &github.User{Login: github.Ptr("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1496,7 +1621,7 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			mux, server, gh := mockServerAndClient(t)
 			defer server.Close()
 
-			gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+			gh.pr = &github.PullRequest{Number: github.Ptr(123), Head: &github.PullRequestBranch{SHA: github.Ptr(headSHA)}}
 			gh.reviews = tc.reviews
 
 			// Mock the admin permission check
