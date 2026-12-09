@@ -218,7 +218,8 @@ func (gh *GHClient) approvals() []*github.PullRequestReview {
 	return approvals
 }
 
-// ContainsValidBypassApproval checks if any approval is a valid admin bypass approval
+// ContainsValidBypassApproval checks if any approval of the PR's head commit is a valid admin bypass approval.
+// Only each user's most recent approval counts, so a later approval without the bypass text replaces a bypass.
 func (gh *GHClient) ContainsValidBypassApproval(allowedUsers []string) (bool, error) {
 	if gh.pr == nil {
 		return false, &NoPRError{}
@@ -230,7 +231,12 @@ func (gh *GHClient) ContainsValidBypassApproval(allowedUsers []string) (bool, er
 		}
 	}
 
-	for _, review := range gh.reviews {
+	headSHA := gh.pr.GetHead().GetSHA()
+	for _, review := range gh.approvals() {
+		if headSHA == "" || review.GetCommitID() != headSHA {
+			continue
+		}
+
 		// Check if the review body contains bypass text
 		body := review.GetBody()
 		if !strings.Contains(strings.ToLower(body), "codeowners bypass") {
