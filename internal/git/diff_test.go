@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -295,6 +296,13 @@ func TestIsIgnored(t *testing.T) {
 		{name: "brace alternatives", ignore: []string{"**/build.gradle{,.kts}"}, fileName: "a/build.gradle.kts", expected: true},
 		{name: "any entry matching is enough", ignore: []string{"docs/", "**/*.pb.go"}, fileName: "api/v1/service.pb.go", expected: true},
 		{name: "invalid pattern does not match", ignore: []string{"a/[b"}, fileName: "a/b", expected: false},
+		{name: "directory glob needs trailing globstar", ignore: []string{"**/generated"}, fileName: "pkg/generated/x.go", expected: false},
+		{name: "directory glob with trailing slash needs trailing globstar", ignore: []string{"*/"}, fileName: "go.mod", expected: false},
+		{name: "brace directories with trailing globstar", ignore: []string{"{docs,build}/**"}, fileName: "build/out/x.js", expected: true},
+		{name: "lone star does not reach into subdirectories", ignore: []string{"*"}, fileName: "internal/app/app.go", expected: false},
+		{name: "lone star matches root files", ignore: []string{"*"}, fileName: "go.mod", expected: true},
+		{name: "trailing star does not reach into subdirectories", ignore: []string{"src/*"}, fileName: "src/a/b.go", expected: false},
+		{name: "trailing star matches direct children", ignore: []string{"src/*"}, fileName: "src/b.go", expected: true},
 	}
 
 	for _, tc := range tt {
@@ -893,5 +901,44 @@ func TestDiffOfDiffs(t *testing.T) {
 				t.Errorf("Expected end %d, got %d", h2.End, h.End)
 			}
 		}
+	}
+}
+
+func TestCleanIgnorePatterns(t *testing.T) {
+	tt := []struct {
+		name         string
+		ignore       []string
+		expected     []string
+		wantWarnings []string
+	}{
+		{name: "nil", ignore: nil, expected: []string{}},
+		{name: "unchanged entries", ignore: []string{"docs/", "**/*.pb.go"}, expected: []string{"docs/", "**/*.pb.go"}},
+		{name: "leading slash stripped", ignore: []string{"/vendor/**"}, expected: []string{"vendor/**"}, wantWarnings: []string{"cleaned to"}},
+		{name: "leading dot slash stripped", ignore: []string{"./build/"}, expected: []string{"build/"}, wantWarnings: []string{"cleaned to"}},
+		{name: "bare slash dropped", ignore: []string{"/"}, expected: []string{}, wantWarnings: []string{"cleaned to"}},
+		{name: "repeated leading prefixes stripped", ignore: []string{"/./foo", "././foo", "//x"}, expected: []string{"foo", "foo", "x"}, wantWarnings: []string{"cleaned to"}},
+		{name: "surrounding whitespace trimmed", ignore: []string{" docs/ "}, expected: []string{"docs/"}, wantWarnings: []string{"cleaned to"}},
+		{name: "blank entry dropped", ignore: []string{"   "}, expected: []string{}, wantWarnings: []string{"cleaned to"}},
+		{name: "whitespace after leading slash trimmed", ignore: []string{"/ docs"}, expected: []string{"docs"}, wantWarnings: []string{"cleaned to"}},
+		{name: "repeated slashes collapsed", ignore: []string{"docs//", "a///b/**"}, expected: []string{"docs/", "a/b/**"}, wantWarnings: []string{"cleaned to"}},
+		{name: "invalid glob kept with warning", ignore: []string{"gen/[a-z*.go"}, expected: []string{"gen/[a-z*.go"}, wantWarnings: []string{"Invalid glob pattern"}},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			var warn strings.Builder
+			got := CleanIgnorePatterns(tc.ignore, &warn)
+			if !slices.Equal(got, tc.expected) {
+				t.Errorf("CleanIgnorePatterns(%q) = %q, expected %q", tc.ignore, got, tc.expected)
+			}
+			for _, w := range tc.wantWarnings {
+				if !strings.Contains(warn.String(), w) {
+					t.Errorf("expected warning containing %q, got %q", w, warn.String())
+				}
+			}
+			if len(tc.wantWarnings) == 0 && warn.Len() > 0 {
+				t.Errorf("expected no warnings, got %q", warn.String())
+			}
+		})
 	}
 }
