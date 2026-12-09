@@ -226,6 +226,8 @@ func walkRepoFiles(repo string) ([]codeowners.DiffFile, error) {
 	walker := gocodewalker.NewFileWalker(repo, fileListQueue)
 	walker.IncludeHidden = true
 	walker.ExcludeDirectory = []string{".git"}
+	// Linked worktrees and submodule checkouts have a `.git` file instead.
+	walker.ExcludeFilename = []string{".git"}
 
 	errChan := make(chan error)
 	go func() {
@@ -259,7 +261,7 @@ func unownedFilesWithFormat(repo string, targets []string, depth int, dirsOnly b
 	if repoStat, err := os.Lstat(repo); err != nil || !repoStat.IsDir() {
 		return fmt.Errorf("root is not a directory: %s", repo)
 	}
-	if gitStat, err := os.Stat(filepath.Join(repo, ".git")); err != nil || !gitStat.IsDir() {
+	if !isGitRepo(repo) {
 		return fmt.Errorf("root is not a Git repository: %s", repo)
 	}
 
@@ -414,7 +416,7 @@ func fileOwner(repo string, targets []string, format OutputFormat) error {
 	if repoStat, err := os.Lstat(repo); err != nil || !repoStat.IsDir() {
 		return fmt.Errorf("root is not a directory: %s", repo)
 	}
-	if gitStat, err := os.Stat(filepath.Join(repo, ".git")); err != nil || !gitStat.IsDir() {
+	if !isGitRepo(repo) {
 		return fmt.Errorf("root is not a Git repository: %s", repo)
 	}
 
@@ -456,7 +458,7 @@ func generateOwnershipMap(repo string, mapBy string) error {
 	if repoStat, err := os.Lstat(repo); err != nil || !repoStat.IsDir() {
 		return fmt.Errorf("root is not a directory: %s", repo)
 	}
-	if gitStat, err := os.Stat(filepath.Join(repo, ".git")); err != nil || !gitStat.IsDir() {
+	if !isGitRepo(repo) {
 		return fmt.Errorf("root is not a Git repository: %s", repo)
 	}
 
@@ -551,7 +553,7 @@ func validateCodeowners(repo string, target string) error {
 	if repoStat, err := os.Lstat(repo); err != nil || !repoStat.IsDir() {
 		return fmt.Errorf("root is not a directory: %s", repo)
 	}
-	if gitStat, err := os.Stat(filepath.Join(repo, ".git")); err != nil || !gitStat.IsDir() {
+	if !isGitRepo(repo) {
 		return fmt.Errorf("root is not a Git repository: %s", repo)
 	}
 	target = filepath.Join(repo, target)
@@ -602,4 +604,23 @@ func validateCodeowners(repo string, target string) error {
 		return fmt.Errorf("\n%s", strings.ReplaceAll(warningBuffer.String(), "WARNING: ", ""))
 	}
 	return nil
+}
+
+// isGitRepo reports whether repo is the root of a Git checkout. A linked worktree
+// or a submodule checkout has a `.git` file pointing at its Git directory rather
+// than a `.git` directory, so either counts; a `.git` file must start with `gitdir: `.
+func isGitRepo(repo string) bool {
+	gitPath := filepath.Join(repo, ".git")
+	info, err := os.Stat(gitPath)
+	if err != nil {
+		return false
+	}
+	if info.IsDir() {
+		return true
+	}
+	if !info.Mode().IsRegular() {
+		return false
+	}
+	content, err := os.ReadFile(gitPath)
+	return err == nil && strings.HasPrefix(string(content), "gitdir: ")
 }
