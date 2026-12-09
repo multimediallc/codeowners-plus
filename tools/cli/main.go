@@ -226,6 +226,8 @@ func walkRepoFiles(repo string) ([]codeowners.DiffFile, error) {
 	walker := gocodewalker.NewFileWalker(repo, fileListQueue)
 	walker.IncludeHidden = true
 	walker.ExcludeDirectory = []string{".git"}
+	// Linked worktrees and submodule checkouts have a `.git` file instead.
+	walker.ExcludeFilename = []string{".git"}
 
 	errChan := make(chan error)
 	go func() {
@@ -606,8 +608,19 @@ func validateCodeowners(repo string, target string) error {
 
 // isGitRepo reports whether repo is the root of a Git checkout. A linked worktree
 // or a submodule checkout has a `.git` file pointing at its Git directory rather
-// than a `.git` directory, so either counts.
+// than a `.git` directory, so either counts; a `.git` file must start with `gitdir: `.
 func isGitRepo(repo string) bool {
-	_, err := os.Stat(filepath.Join(repo, ".git"))
-	return err == nil
+	gitPath := filepath.Join(repo, ".git")
+	info, err := os.Stat(gitPath)
+	if err != nil {
+		return false
+	}
+	if info.IsDir() {
+		return true
+	}
+	if !info.Mode().IsRegular() {
+		return false
+	}
+	content, err := os.ReadFile(gitPath)
+	return err == nil && strings.HasPrefix(string(content), "gitdir: ")
 }
