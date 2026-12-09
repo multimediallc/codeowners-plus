@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os/exec"
 	"slices"
 	"strings"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"github.com/multimediallc/codeowners-plus/pkg/codeowners"
 	"github.com/sourcegraph/go-diff/diff"
 )
@@ -363,16 +365,70 @@ func getGitDiff(data DiffContext, executor gitCommandExecutor) ([]*diff.FileDiff
 		return nil, err
 	}
 	gitDiff = slices.DeleteFunc(gitDiff, func(d *diff.FileDiff) bool {
-		fileName := diffToFilename(d)
-
-		for _, dir := range data.IgnoreDirs {
-			if strings.HasPrefix(fileName, dir) {
-				return true
-			}
-		}
-		return false
+		return isIgnored(diffToFilename(d), data.IgnoreDirs)
 	})
 	return gitDiff, nil
+}
+
+// CleanIgnorePatterns prepares the `ignore` config entries for matching against
+// diff paths. Surrounding whitespace is trimmed, any leading `/` or `./` is
+// stripped (diff paths are relative to the repository root) and repeated `/` are
+// collapsed; each change is reported to warn, as are invalid glob patterns. An
+// invalid pattern is kept: it can still match as a path prefix.
+func CleanIgnorePatterns(ignore []string, warn io.Writer) []string {
+	cleaned := make([]string, 0, len(ignore))
+	for _, pattern := range ignore {
+		trimmed := pattern
+		for {
+			next := stripLeadingRoot(strings.TrimSpace(trimmed))
+			if next == trimmed {
+				break
+			}
+			trimmed = next
+		}
+		for strings.Contains(trimmed, "//") {
+			trimmed = strings.ReplaceAll(trimmed, "//", "/")
+		}
+		if trimmed != pattern {
+			_, _ = fmt.Fprintf(warn, "WARNING: `ignore` entry %q cleaned to %q (surrounding whitespace, leading `/` or `./`, and repeated `/` are not used)\n", pattern, trimmed)
+		}
+		if trimmed == "" {
+			continue
+		}
+		if !doublestar.ValidatePattern(trimmed) {
+			_, _ = fmt.Fprintf(warn, "WARNING: Invalid glob pattern in `ignore` entry (only prefix matching applies): %s\n", trimmed)
+		}
+		cleaned = append(cleaned, trimmed)
+	}
+	return cleaned
+}
+
+// stripLeadingRoot removes every leading `/` and `./` from pattern.
+func stripLeadingRoot(pattern string) string {
+	for {
+		switch {
+		case strings.HasPrefix(pattern, "/"):
+			pattern = pattern[1:]
+		case strings.HasPrefix(pattern, "./"):
+			pattern = pattern[2:]
+		default:
+			return pattern
+		}
+	}
+}
+
+// isIgnored reports whether fileName matches an ignore entry, either as a path
+// prefix or as a doublestar glob pattern. Invalid patterns never match as globs.
+func isIgnored(fileName string, ignore []string) bool {
+	for _, pattern := range ignore {
+		if strings.HasPrefix(fileName, pattern) {
+			return true
+		}
+		if match, _ := doublestar.Match(pattern, fileName); match {
+			return true
+		}
+	}
+	return false
 }
 
 const (

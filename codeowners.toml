@@ -4,7 +4,7 @@ min_reviews = 1
 max_reviews = 2
 # `unskippable_reviewers` allows you to specify reviewers that cannot be skipped via the max_reviews setting
 unskippable_reviewers = ["@BakerNet"]
-# `ignore` allows you to specify directories that should be ignored by the codeowners check
+# `ignore` allows you to specify paths that should be ignored by the codeowners check (path prefixes or doublestar glob patterns)
 ignore = ["test_project"]
 # `high_priority_lables` allows you to specify labels that should be considered high priority
 high_priority_labels = ["P0"]

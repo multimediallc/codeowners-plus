@@ -209,7 +209,7 @@ func (a *App) Run() (*OutputData, error) {
 		Base:       a.client.PR().Base.GetSHA(),
 		Head:       a.client.PR().Head.GetSHA(),
 		Dir:        a.config.RepoDir,
-		IgnoreDirs: conf.Ignore,
+		IgnoreDirs: git.CleanIgnorePatterns(conf.Ignore, a.config.WarningBuffer),
 	}
 
 	// Get the diff of the PR
