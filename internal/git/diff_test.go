@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/multimediallc/codeowners-plus/pkg/codeowners"
@@ -214,6 +216,21 @@ index ghi..0000000
 				"file1.go": 1,
 			},
 		},
+		{
+			name: "ignore glob patterns",
+			context: DiffContext{
+				Base:       "main",
+				Head:       "feature",
+				Dir:        ".",
+				IgnoreDirs: []string{"**/file1.go"},
+			},
+			mockOutput:    sampleGitDiff,
+			expectedErr:   false,
+			expectedFiles: 1,
+			expectedHunks: map[string]int{
+				"file2.go": 1,
+			},
+		},
 	}
 
 	for _, tc := range tt {
@@ -254,6 +271,44 @@ index ghi..0000000
 				if len(file.Hunks) != expectedHunks {
 					t.Errorf("file %s: expected %d hunks, got %d", file.FileName, expectedHunks, len(file.Hunks))
 				}
+			}
+		})
+	}
+}
+
+func TestIsIgnored(t *testing.T) {
+	tt := []struct {
+		name     string
+		ignore   []string
+		fileName string
+		expected bool
+	}{
+		{name: "no ignore entries", ignore: nil, fileName: "file.go", expected: false},
+		{name: "directory prefix", ignore: []string{"ignored/"}, fileName: "ignored/a/file.go", expected: true},
+		{name: "partial name prefix", ignore: []string{"file1"}, fileName: "file1.go", expected: true},
+		{name: "exact file path", ignore: []string{"a/build.gradle"}, fileName: "a/build.gradle", expected: true},
+		{name: "no prefix or glob match", ignore: []string{"ignored/"}, fileName: "src/ignored/file.go", expected: false},
+		{name: "globstar matches at any depth", ignore: []string{"**/build.gradle"}, fileName: "a/b/build.gradle", expected: true},
+		{name: "globstar matches at the root", ignore: []string{"**/build.gradle"}, fileName: "build.gradle", expected: true},
+		{name: "globstar does not match a longer name", ignore: []string{"**/build.gradle"}, fileName: "a/build.gradle.kts", expected: false},
+		{name: "star does not cross directories", ignore: []string{"*/build.gradle"}, fileName: "a/b/build.gradle", expected: false},
+		{name: "trailing globstar matches everything below", ignore: []string{"**/generated/**"}, fileName: "pkg/generated/x/y.go", expected: true},
+		{name: "brace alternatives", ignore: []string{"**/build.gradle{,.kts}"}, fileName: "a/build.gradle.kts", expected: true},
+		{name: "any entry matching is enough", ignore: []string{"docs/", "**/*.pb.go"}, fileName: "api/v1/service.pb.go", expected: true},
+		{name: "invalid pattern does not match", ignore: []string{"a/[b"}, fileName: "a/b", expected: false},
+		{name: "directory glob needs trailing globstar", ignore: []string{"**/generated"}, fileName: "pkg/generated/x.go", expected: false},
+		{name: "directory glob with trailing slash needs trailing globstar", ignore: []string{"*/"}, fileName: "go.mod", expected: false},
+		{name: "brace directories with trailing globstar", ignore: []string{"{docs,build}/**"}, fileName: "build/out/x.js", expected: true},
+		{name: "lone star does not reach into subdirectories", ignore: []string{"*"}, fileName: "internal/app/app.go", expected: false},
+		{name: "lone star matches root files", ignore: []string{"*"}, fileName: "go.mod", expected: true},
+		{name: "trailing star does not reach into subdirectories", ignore: []string{"src/*"}, fileName: "src/a/b.go", expected: false},
+		{name: "trailing star matches direct children", ignore: []string{"src/*"}, fileName: "src/b.go", expected: true},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isIgnored(tc.fileName, tc.ignore); got != tc.expected {
+				t.Errorf("isIgnored(%q, %q) = %v, expected %v", tc.fileName, tc.ignore, got, tc.expected)
 			}
 		})
 	}
@@ -385,6 +440,48 @@ func TestHunkHash(t *testing.T) {
 			name:         "empty hunk",
 			hunkBody:     []byte(``),
 			hunk2Body:    []byte(``),
+			expectedSame: true,
+		},
+		{
+			name:         "two lines vs their concatenation",
+			hunkBody:     []byte("+total = x\n+y\n"),
+			hunk2Body:    []byte("+total = x+y\n"),
+			expectedSame: false,
+		},
+		{
+			name:         "added then removed vs one joined line",
+			hunkBody:     []byte("+foo\n-bar\n"),
+			hunk2Body:    []byte("+foo-bar\n"),
+			expectedSame: false,
+		},
+		{
+			name:         "a trailing newline is a change",
+			hunkBody:     []byte("+value\n\\ No newline at end of file\n"),
+			hunk2Body:    []byte("+value\n"),
+			expectedSame: false,
+		},
+		{
+			name:         "differ only past the old 64KB scanner limit",
+			hunkBody:     []byte("+keep()\n+" + strings.Repeat("x", 70*1024) + "A"),
+			hunk2Body:    []byte("+keep()\n+" + strings.Repeat("x", 70*1024) + "B"),
+			expectedSame: false,
+		},
+		{
+			name:         "identical over-long hunks",
+			hunkBody:     []byte("+keep()\n+" + strings.Repeat("x", 70*1024) + "A"),
+			hunk2Body:    []byte("+keep()\n+" + strings.Repeat("x", 70*1024) + "A"),
+			expectedSame: true,
+		},
+		{
+			name:         "an unterminated CR is content",
+			hunkBody:     []byte("+keep()\n+value\r"),
+			hunk2Body:    []byte("+keep()\n+value"),
+			expectedSame: false,
+		},
+		{
+			name:         "a CRLF file hashes like its LF twin",
+			hunkBody:     []byte("+keep()\r\n+value\r\n"),
+			hunk2Body:    []byte("+keep()\n+value\n"),
 			expectedSame: true,
 		},
 	}
@@ -804,5 +901,44 @@ func TestDiffOfDiffs(t *testing.T) {
 				t.Errorf("Expected end %d, got %d", h2.End, h.End)
 			}
 		}
+	}
+}
+
+func TestCleanIgnorePatterns(t *testing.T) {
+	tt := []struct {
+		name         string
+		ignore       []string
+		expected     []string
+		wantWarnings []string
+	}{
+		{name: "nil", ignore: nil, expected: []string{}},
+		{name: "unchanged entries", ignore: []string{"docs/", "**/*.pb.go"}, expected: []string{"docs/", "**/*.pb.go"}},
+		{name: "leading slash stripped", ignore: []string{"/vendor/**"}, expected: []string{"vendor/**"}, wantWarnings: []string{"cleaned to"}},
+		{name: "leading dot slash stripped", ignore: []string{"./build/"}, expected: []string{"build/"}, wantWarnings: []string{"cleaned to"}},
+		{name: "bare slash dropped", ignore: []string{"/"}, expected: []string{}, wantWarnings: []string{"cleaned to"}},
+		{name: "repeated leading prefixes stripped", ignore: []string{"/./foo", "././foo", "//x"}, expected: []string{"foo", "foo", "x"}, wantWarnings: []string{"cleaned to"}},
+		{name: "surrounding whitespace trimmed", ignore: []string{" docs/ "}, expected: []string{"docs/"}, wantWarnings: []string{"cleaned to"}},
+		{name: "blank entry dropped", ignore: []string{"   "}, expected: []string{}, wantWarnings: []string{"cleaned to"}},
+		{name: "whitespace after leading slash trimmed", ignore: []string{"/ docs"}, expected: []string{"docs"}, wantWarnings: []string{"cleaned to"}},
+		{name: "repeated slashes collapsed", ignore: []string{"docs//", "a///b/**"}, expected: []string{"docs/", "a/b/**"}, wantWarnings: []string{"cleaned to"}},
+		{name: "invalid glob kept with warning", ignore: []string{"gen/[a-z*.go"}, expected: []string{"gen/[a-z*.go"}, wantWarnings: []string{"Invalid glob pattern"}},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			var warn strings.Builder
+			got := CleanIgnorePatterns(tc.ignore, &warn)
+			if !slices.Equal(got, tc.expected) {
+				t.Errorf("CleanIgnorePatterns(%q) = %q, expected %q", tc.ignore, got, tc.expected)
+			}
+			for _, w := range tc.wantWarnings {
+				if !strings.Contains(warn.String(), w) {
+					t.Errorf("expected warning containing %q, got %q", w, warn.String())
+				}
+			}
+			if len(tc.wantWarnings) == 0 && warn.Len() > 0 {
+				t.Errorf("expected no warnings, got %q", warn.String())
+			}
+		})
 	}
 }
