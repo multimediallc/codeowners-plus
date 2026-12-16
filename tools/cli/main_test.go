@@ -873,3 +873,46 @@ func TestWalkRepoFiles(t *testing.T) {
 		t.Errorf("walkRepoFiles() got %v, want %v", gotFiles, wantFiles)
 	}
 }
+
+func TestGitFileRepository(t *testing.T) {
+	testRepo, cleanup := setupTestRepo(t)
+	defer cleanup()
+
+	// A linked worktree has a `.git` file instead of a `.git` directory.
+	if err := os.RemoveAll(filepath.Join(testRepo, ".git")); err != nil {
+		t.Fatalf("Failed to remove .git dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(testRepo, ".git"), []byte("gitdir: /elsewhere/.git/worktrees/test\n"), 0644); err != nil {
+		t.Fatalf("Failed to write .git file: %v", err)
+	}
+	if !isGitRepo(testRepo) {
+		t.Errorf("isGitRepo() = false for a checkout with a .git file, want true")
+	}
+	if err := unownedFilesWithFormat(testRepo, []string{""}, 0, false, FormatJSON); err != nil {
+		t.Errorf("unownedFilesWithFormat() on a checkout with a .git file: %v", err)
+	}
+	files, err := walkRepoFiles(testRepo)
+	if err != nil {
+		t.Fatalf("walkRepoFiles() error: %v", err)
+	}
+	for _, f := range files {
+		if f.FileName == ".git" {
+			t.Errorf("walkRepoFiles() listed the .git file as a repository file")
+		}
+	}
+
+	// A `.git` file that does not point at a Git directory is not a checkout.
+	if err := os.WriteFile(filepath.Join(testRepo, ".git"), []byte(""), 0644); err != nil {
+		t.Fatalf("Failed to write empty .git file: %v", err)
+	}
+	if isGitRepo(testRepo) {
+		t.Errorf("isGitRepo() = true for an empty .git file, want false")
+	}
+
+	if err := os.Remove(filepath.Join(testRepo, ".git")); err != nil {
+		t.Fatalf("Failed to remove .git file: %v", err)
+	}
+	if isGitRepo(testRepo) {
+		t.Errorf("isGitRepo() = true without a .git entry, want false")
+	}
+}

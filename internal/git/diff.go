@@ -1,17 +1,18 @@
 package git
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"github.com/multimediallc/codeowners-plus/pkg/codeowners"
 	"github.com/sourcegraph/go-diff/diff"
 )
@@ -440,41 +441,100 @@ func getGitDiff(data DiffContext, executor gitCommandExecutor) ([]*diff.FileDiff
 		return nil, err
 	}
 	gitDiff = slices.DeleteFunc(gitDiff, func(d *diff.FileDiff) bool {
-		fileName := diffToFilename(d)
-
-		for _, dir := range data.IgnoreDirs {
-			if strings.HasPrefix(fileName, dir) {
-				return true
-			}
-		}
-		return false
+		return isIgnored(diffToFilename(d), data.IgnoreDirs)
 	})
 	return gitDiff, nil
 }
 
-func hunkHash(hunk *diff.Hunk) [32]byte {
-	// Generate a hash for a hunk based on its added and removed lines.
-	var lines []byte
-	data := hunk.Body
-
-	if len(data) == 0 {
-		return sha256.Sum256(nil)
+// CleanIgnorePatterns prepares the `ignore` config entries for matching against
+// diff paths. Surrounding whitespace is trimmed, any leading `/` or `./` is
+// stripped (diff paths are relative to the repository root) and repeated `/` are
+// collapsed; each change is reported to warn, as are invalid glob patterns. An
+// invalid pattern is kept: it can still match as a path prefix.
+func CleanIgnorePatterns(ignore []string, warn io.Writer) []string {
+	cleaned := make([]string, 0, len(ignore))
+	for _, pattern := range ignore {
+		trimmed := pattern
+		for {
+			next := stripLeadingRoot(strings.TrimSpace(trimmed))
+			if next == trimmed {
+				break
+			}
+			trimmed = next
+		}
+		for strings.Contains(trimmed, "//") {
+			trimmed = strings.ReplaceAll(trimmed, "//", "/")
+		}
+		if trimmed != pattern {
+			_, _ = fmt.Fprintf(warn, "WARNING: `ignore` entry %q cleaned to %q (surrounding whitespace, leading `/` or `./`, and repeated `/` are not used)\n", pattern, trimmed)
+		}
+		if trimmed == "" {
+			continue
+		}
+		if !doublestar.ValidatePattern(trimmed) {
+			_, _ = fmt.Fprintf(warn, "WARNING: Invalid glob pattern in `ignore` entry (only prefix matching applies): %s\n", trimmed)
+		}
+		cleaned = append(cleaned, trimmed)
 	}
+	return cleaned
+}
 
-	scanner := bufio.NewScanner(bytes.NewReader(data))
+// stripLeadingRoot removes every leading `/` and `./` from pattern.
+func stripLeadingRoot(pattern string) string {
+	for {
+		switch {
+		case strings.HasPrefix(pattern, "/"):
+			pattern = pattern[1:]
+		case strings.HasPrefix(pattern, "./"):
+			pattern = pattern[2:]
+		default:
+			return pattern
+		}
+	}
+}
 
-	for scanner.Scan() {
-		line := scanner.Text()
+// isIgnored reports whether fileName matches an ignore entry, either as a path
+// prefix or as a doublestar glob pattern. Invalid patterns never match as globs.
+func isIgnored(fileName string, ignore []string) bool {
+	for _, pattern := range ignore {
+		if strings.HasPrefix(fileName, pattern) {
+			return true
+		}
+		if match, _ := doublestar.Match(pattern, fileName); match {
+			return true
+		}
+	}
+	return false
+}
+
+const (
+	addedLine      = '+'
+	removedLine    = '-'
+	noNewlineAtEOF = '\\'
+)
+
+func splitLine(data []byte) (line, rest []byte) {
+	i := bytes.IndexByte(data, '\n')
+	if i < 0 {
+		return data, nil
+	}
+	return bytes.TrimSuffix(data[:i], []byte("\r")), data[i+1:]
+}
+
+func hunkHash(hunk *diff.Hunk) [32]byte {
+	sum := sha256.New()
+	var line []byte
+
+	for data := hunk.Body; len(data) > 0; {
+		line, data = splitLine(data)
 		if len(line) == 0 {
 			continue
 		}
 		switch line[0] {
-		case '+', '-':
-			// Include the line type and content
-			lines = append(lines, line...)
-		default:
-			// Skip context lines
+		case addedLine, removedLine, noNewlineAtEOF:
+			_, _ = sum.Write(line)
+			_, _ = sum.Write([]byte{'\n'})
 		}
 	}
-	return sha256.Sum256(lines)
+	return [32]byte(sum.Sum(nil))
 }

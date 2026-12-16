@@ -4,7 +4,7 @@ Code Ownership &amp; Review Assignment Tool - GitHub CODEOWNERS but better
 
 [![Go Report Card](https://goreportcard.com/badge/github.com/multimediallc/codeowners-plus)](https://goreportcard.com/report/github.com/multimediallc/codeowners-plus?kill_cache=1)
 [![Tests](https://github.com/multimediallc/codeowners-plus/actions/workflows/go.yml/badge.svg)](https://github.com/multimediallc/codeowners-plus/actions/workflows/go.yml)
-![Coverage](https://img.shields.io/badge/Coverage-86.1%25-brightgreen)
+![Coverage](https://img.shields.io/badge/Coverage-86.4%25-brightgreen)
 [![License](https://img.shields.io/badge/License-BSD%203--Clause-blue.svg)](https://opensource.org/licenses/BSD-3-Clause)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 
@@ -232,9 +232,11 @@ max_reviews = 2
 #  skipped via the max_reviews setting
 unskippable_reviewers = ["@BakerNet"]
 
-# `ignore` (default empty) allows you to specify directories that should be ignored by the
-#  codeowners check
-ignore = ["test_project"]
+# `ignore` (default empty) allows you to specify paths that should be ignored by the
+#  codeowners check. Each entry matches as a path prefix or as a doublestar glob pattern,
+#  relative to the repository root (a leading `/` or `./` is stripped). To ignore a directory
+#  with a glob, end it in `/**`, such as `**/generated/**`
+ignore = ["test_project", "**/*.pb.go"]
 
 # `high_priority_labels (default empty) will cause "High Prio" label to be added to comments
 #  when one of these PR labels is present
@@ -349,7 +351,7 @@ enabled = true
 allowed_users = ["emergency-contact", "release-manager"]  # Optional specific users
 ```
 
-To trigger the admin bypass feature, **Create an approval review containing "Codeowners Bypass" text**. This can be done by:
+To trigger the admin bypass feature, **Create an approval review containing "Codeowners Bypass" text on the PR's latest commit**. Only approvals count, not comments or change requests, and pushing a new commit requires a new bypass approval. This can be done by:
 - Repository administrators manually approving the PR with "Codeowners Bypass" in their review comment
 - Users listed in `allowed_users` manually approving with the bypass text
 - Automated workflows that create approval reviews with the bypass text on behalf of authorized users
