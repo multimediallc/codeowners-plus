@@ -400,7 +400,7 @@ func (gh *GHClient) DismissStaleReviews(staleApprovals []*CurrentApproval) error
 	}
 	staleMessage := "Changes in owned files since last approval"
 	for _, approval := range staleApprovals {
-		dismissRequest := &github.PullRequestReviewDismissalRequest{Message: &staleMessage}
+		dismissRequest := github.PullRequestDismissReviewRequest{Message: staleMessage}
 		_, res, err := gh.client.PullRequests.DismissReview(gh.ctx, gh.owner, gh.repo, gh.pr.GetNumber(), approval.ReviewID, dismissRequest)
 		if err != nil {
 			return err
@@ -451,8 +451,8 @@ func (gh *GHClient) ApprovePR() error {
 		return &NoPRError{}
 	}
 	createReviewOptions := &github.PullRequestReviewRequest{
-		Event: github.Ptr("APPROVE"),
-		Body:  github.Ptr("Codeowners reviews satisfied"),
+		Event: new("APPROVE"),
+		Body:  new("Codeowners reviews satisfied"),
 	}
 	_, res, err := gh.client.PullRequests.CreateReview(gh.ctx, gh.owner, gh.repo, gh.pr.GetNumber(), createReviewOptions)
 	if err != nil {
@@ -493,8 +493,8 @@ func (gh *GHClient) AddComment(comment string) error {
 	if gh.pr == nil {
 		return &NoPRError{}
 	}
-	createCommentOptions := &github.IssueComment{
-		Body: &comment,
+	createCommentOptions := github.IssueCommentRequest{
+		Body: comment,
 	}
 	_, res, err := gh.client.Issues.CreateComment(gh.ctx, gh.owner, gh.repo, gh.pr.GetNumber(), createCommentOptions)
 	if err != nil {
@@ -529,10 +529,10 @@ func (gh *GHClient) UpdateComment(commentID int64, body string) error {
 	if gh.pr == nil {
 		return &NoPRError{}
 	}
-	comment := &github.IssueComment{
-		Body: &body,
+	comment := github.IssueCommentRequest{
+		Body: body,
 	}
-	_, res, err := gh.client.Issues.EditComment(gh.ctx, gh.owner, gh.repo, commentID, comment)
+	_, res, err := gh.client.Issues.UpdateComment(gh.ctx, gh.owner, gh.repo, commentID, comment)
 	if err != nil {
 		return err
 	}
