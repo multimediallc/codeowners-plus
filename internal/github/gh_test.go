@@ -12,17 +12,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-github/v89/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/multimediallc/codeowners-plus/pkg/codeowners"
 	f "github.com/multimediallc/codeowners-plus/pkg/functional"
 )
 
 func setupReviews() *GHClient {
 	reviews := []*github.PullRequestReview{
-		{User: &github.User{Login: github.Ptr("reviewer1")}, State: github.Ptr("APPROVED"), ID: github.Ptr[int64](1), CommitID: github.Ptr("commit1")},
-		{User: &github.User{Login: github.Ptr("reviewer2")}, State: github.Ptr("REQUEST_CHANGES"), ID: github.Ptr[int64](2), CommitID: github.Ptr("commit2")},
-		{User: &github.User{Login: github.Ptr("reviewer3")}, State: github.Ptr("APPROVED"), ID: github.Ptr[int64](1), CommitID: github.Ptr("commit1")},
-		{User: &github.User{Login: github.Ptr("reviewer4")}, State: github.Ptr("APPROVED"), ID: github.Ptr[int64](3), CommitID: github.Ptr("commit3")},
+		{User: &github.User{Login: new("reviewer1")}, State: new("APPROVED"), ID: new(int64(1)), CommitID: new("commit1")},
+		{User: &github.User{Login: new("reviewer2")}, State: new("REQUEST_CHANGES"), ID: new(int64(2)), CommitID: new("commit2")},
+		{User: &github.User{Login: new("reviewer3")}, State: new("APPROVED"), ID: new(int64(1)), CommitID: new("commit1")},
+		{User: &github.User{Login: new("reviewer4")}, State: new("APPROVED"), ID: new(int64(3)), CommitID: new("commit3")},
 	}
 	userReviewerMap := ghUserReviewerMap{
 		"reviewer1": codeowners.NewSlugs([]string{"@a", "@b"}),
@@ -32,7 +32,7 @@ func setupReviews() *GHClient {
 	gh := &GHClient{
 		reviews:         reviews,
 		userReviewerMap: userReviewerMap,
-		pr:              &github.PullRequest{Number: github.Ptr(1)},
+		pr:              &github.PullRequest{Number: new(1)},
 	}
 	return gh
 }
@@ -41,9 +41,9 @@ func TestApprovals(t *testing.T) {
 	gh := setupReviews()
 	approvals := gh.approvals()
 	expectedApprovals := []*github.PullRequestReview{
-		{User: &github.User{Login: github.Ptr("reviewer1")}, State: github.Ptr("APPROVED"), ID: github.Ptr[int64](1), CommitID: github.Ptr("commit1")},
-		{User: &github.User{Login: github.Ptr("reviewer3")}, State: github.Ptr("APPROVED"), ID: github.Ptr[int64](1), CommitID: github.Ptr("commit1")},
-		{User: &github.User{Login: github.Ptr("reviewer4")}, State: github.Ptr("APPROVED"), ID: github.Ptr[int64](3), CommitID: github.Ptr("commit3")},
+		{User: &github.User{Login: new("reviewer1")}, State: new("APPROVED"), ID: new(int64(1)), CommitID: new("commit1")},
+		{User: &github.User{Login: new("reviewer3")}, State: new("APPROVED"), ID: new(int64(1)), CommitID: new("commit1")},
+		{User: &github.User{Login: new("reviewer4")}, State: new("APPROVED"), ID: new(int64(3)), CommitID: new("commit3")},
 	}
 
 	if len(approvals) != len(expectedApprovals) {
@@ -168,12 +168,12 @@ func TestCurrentlyRequested(t *testing.T) {
 	}
 	pr := &github.PullRequest{
 		RequestedReviewers: []*github.User{
-			{Login: github.Ptr("user1")},
-			{Login: github.Ptr("user2")},
+			{Login: new("user1")},
+			{Login: new("user2")},
 		},
 		RequestedTeams: []*github.Team{
-			{Slug: github.Ptr("team1")},
-			{Slug: github.Ptr("team2")},
+			{Slug: new("team1")},
+			{Slug: new("team2")},
 		},
 	}
 
@@ -216,12 +216,12 @@ func TestMakeGHUserReviewerMap(t *testing.T) {
 		}
 		if team == "team1" {
 			return []*github.User{
-				{Login: github.Ptr("user1")},
-				{Login: github.Ptr("user3")},
+				{Login: new("user1")},
+				{Login: new("user3")},
 			}
 		}
 		return []*github.User{
-			{Login: github.Ptr("user1")},
+			{Login: new("user1")},
 		}
 	}
 	userReviewerMap := makeGHUserReviwerMap([]string{"@user1", "@user2", "@org/team1", "@org/team2", "@other/teamX"}, teamFetcher)
@@ -241,11 +241,11 @@ func TestMakeGHUserReviewerMap(t *testing.T) {
 
 func TestIsInComments(t *testing.T) {
 	gh := &GHClient{
-		pr: &github.PullRequest{Number: github.Ptr(1)},
+		pr: &github.PullRequest{Number: new(1)},
 		comments: []*github.IssueComment{
-			{Body: github.Ptr("comment1"), CreatedAt: &github.Timestamp{Time: time.Now().AddDate(0, 0, -2)}},
-			{Body: github.Ptr("comment2"), CreatedAt: &github.Timestamp{Time: time.Now().AddDate(0, 0, -1)}},
-			{Body: github.Ptr("comment3"), CreatedAt: &github.Timestamp{Time: time.Now()}},
+			{Body: new("comment1"), CreatedAt: &github.Timestamp{Time: time.Now().AddDate(0, 0, -2)}},
+			{Body: new("comment2"), CreatedAt: &github.Timestamp{Time: time.Now().AddDate(0, 0, -1)}},
+			{Body: new("comment3"), CreatedAt: &github.Timestamp{Time: time.Now()}},
 		},
 	}
 
@@ -279,11 +279,11 @@ func TestIsInComments(t *testing.T) {
 
 func TestIsSubstringInComments(t *testing.T) {
 	gh := &GHClient{
-		pr: &github.PullRequest{Number: github.Ptr(1)},
+		pr: &github.PullRequest{Number: new(1)},
 		comments: []*github.IssueComment{
-			{Body: github.Ptr("part1 part4"), CreatedAt: &github.Timestamp{Time: time.Now().AddDate(0, 0, -2)}},
-			{Body: github.Ptr("part2 part5"), CreatedAt: &github.Timestamp{Time: time.Now().AddDate(0, 0, -1)}},
-			{Body: github.Ptr("part3 part6"), CreatedAt: &github.Timestamp{Time: time.Now()}},
+			{Body: new("part1 part4"), CreatedAt: &github.Timestamp{Time: time.Now().AddDate(0, 0, -2)}},
+			{Body: new("part2 part5"), CreatedAt: &github.Timestamp{Time: time.Now().AddDate(0, 0, -1)}},
+			{Body: new("part3 part6"), CreatedAt: &github.Timestamp{Time: time.Now()}},
 		},
 	}
 
@@ -543,7 +543,7 @@ func TestNilPRErr(t *testing.T) {
 
 func TestNilUserReviewerMapErr(t *testing.T) {
 	gh := &GHClient{
-		pr: &github.PullRequest{Number: github.Ptr(1)},
+		pr: &github.PullRequest{Number: new(1)},
 	}
 	tt := []struct {
 		name   string
@@ -581,7 +581,7 @@ func TestNilReviewsErr(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(1)}
+	gh.pr = &github.PullRequest{Number: new(1)}
 	gh.userReviewerMap = make(ghUserReviewerMap)
 
 	mux.HandleFunc("/repos/test-owner/test-repo/pulls/123/reviews", func(w http.ResponseWriter, r *http.Request) {
@@ -632,7 +632,7 @@ func TestNilCommentsErr(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(1)}
+	gh.pr = &github.PullRequest{Number: new(1)}
 	gh.userReviewerMap = make(ghUserReviewerMap)
 
 	mux.HandleFunc("/repos/test-owner/test-repo/issues/123/comments", func(w http.ResponseWriter, r *http.Request) {
@@ -696,7 +696,7 @@ func TestInitPRSuccess(t *testing.T) {
 	defer server.Close()
 
 	prID := 123
-	mockPR := &github.PullRequest{Number: github.Ptr(prID)}
+	mockPR := &github.PullRequest{Number: new(prID)}
 
 	mux.HandleFunc("/repos/test-owner/test-repo/pulls/123", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -742,7 +742,7 @@ func TestGetTokenUserSuccess(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	mockUser := &github.User{Login: github.Ptr("test-user")}
+	mockUser := &github.User{Login: new("test-user")}
 
 	mux.HandleFunc("/user", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -782,10 +782,10 @@ func TestInitReviewsSuccess(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 	mockReviews := []*github.PullRequestReview{
-		{User: &github.User{Login: github.Ptr("test")}, ID: github.Ptr[int64](1)},
-		{User: &github.User{Login: github.Ptr("test")}, ID: github.Ptr[int64](2)},
+		{User: &github.User{Login: new("test")}, ID: new(int64(1))},
+		{User: &github.User{Login: new("test")}, ID: new(int64(2))},
 	}
 
 	mux.HandleFunc("/repos/test-owner/test-repo/pulls/123/reviews", func(w http.ResponseWriter, r *http.Request) {
@@ -809,7 +809,7 @@ func TestInitReviewsFailure(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 
 	mux.HandleFunc("/repos/test-owner/test-repo/pulls/123/reviews", func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -828,7 +828,7 @@ func TestDismissStaleReviewsSuccess(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 
 	staleApprovals := []*CurrentApproval{
 		{ReviewID: 1},
@@ -859,7 +859,7 @@ func TestDismissStaleReviewsFailure(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 	staleApprovals := []*CurrentApproval{
 		{ReviewID: 1},
 	}
@@ -879,7 +879,7 @@ func TestRequestReviewersSuccess(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 
 	reviewers := []string{"@reviewer1", "@org/team1"}
 
@@ -914,7 +914,7 @@ func TestRequestReviewersFailure(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 
 	reviewers := []string{"@reviewer1", "@org/team1"}
 
@@ -933,7 +933,7 @@ func TestApprovePRSuccess(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 
 	// Mock the GitHub API endpoint
 	mux.HandleFunc("/repos/test-owner/test-repo/pulls/123/reviews", func(w http.ResponseWriter, r *http.Request) {
@@ -966,7 +966,7 @@ func TestApprovePRFailure(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 
 	// Mock the GitHub API to simulate an error
 	mux.HandleFunc("/repos/test-owner/test-repo/pulls/123/reviews", func(w http.ResponseWriter, r *http.Request) {
@@ -983,11 +983,11 @@ func TestInitCommentsSuccess(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 
 	mockComments := []*github.IssueComment{
-		{ID: github.Ptr[int64](1), Body: github.Ptr("Comment 1")},
-		{ID: github.Ptr[int64](2), Body: github.Ptr("Comment 2")},
+		{ID: new(int64(1)), Body: new("Comment 1")},
+		{ID: new(int64(2)), Body: new("Comment 2")},
 	}
 
 	mux.HandleFunc("/repos/test-owner/test-repo/issues/123/comments", func(w http.ResponseWriter, r *http.Request) {
@@ -1011,7 +1011,7 @@ func TestInitCommentsFailure(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 
 	mux.HandleFunc("/repos/test-owner/test-repo/issues/123/comments", func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
@@ -1027,7 +1027,7 @@ func TestAddCommentSuccess(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 
 	// Mock the GitHub API endpoint
 	mux.HandleFunc("/repos/test-owner/test-repo/issues/123/comments", func(w http.ResponseWriter, r *http.Request) {
@@ -1057,7 +1057,7 @@ func TestAddCommentFailure(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 
 	// Mock the GitHub API to simulate an error
 	mux.HandleFunc("/repos/test-owner/test-repo/issues/123/comments", func(w http.ResponseWriter, r *http.Request) {
@@ -1074,7 +1074,7 @@ func TestInitUserReviewerMap(t *testing.T) {
 	mux, server, gh := mockServerAndClient(t)
 	defer server.Close()
 
-	gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+	gh.pr = &github.PullRequest{Number: new(123)}
 
 	// Mock the GitHub API endpoint
 	reviewers := []string{"@org1/team1", "@user1", "@org2/team2"}
@@ -1086,8 +1086,8 @@ func TestInitUserReviewerMap(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode([]*github.User{
-			{Login: github.Ptr("team_member1")},
-			{Login: github.Ptr("team_member2")},
+			{Login: new("team_member1")},
+			{Login: new("team_member2")},
 		})
 	})
 
@@ -1098,7 +1098,7 @@ func TestInitUserReviewerMap(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode([]*github.User{
-			{Login: github.Ptr("team_member1")},
+			{Login: new("team_member1")},
 		})
 	})
 
@@ -1134,7 +1134,7 @@ func TestIsInLabels(t *testing.T) {
 			name: "has matching label",
 			pr: &github.PullRequest{
 				Labels: []*github.Label{
-					{Name: github.Ptr("high-priority")},
+					{Name: "high-priority"},
 				},
 			},
 			labels:      []string{"high-priority"},
@@ -1146,8 +1146,8 @@ func TestIsInLabels(t *testing.T) {
 			name: "has multiple labels but no match",
 			pr: &github.PullRequest{
 				Labels: []*github.Label{
-					{Name: github.Ptr("bug")},
-					{Name: github.Ptr("enhancement")},
+					{Name: "bug"},
+					{Name: "enhancement"},
 				},
 			},
 			labels:      []string{"high-priority"},
@@ -1159,7 +1159,7 @@ func TestIsInLabels(t *testing.T) {
 			name: "empty labels list",
 			pr: &github.PullRequest{
 				Labels: []*github.Label{
-					{Name: github.Ptr("high-priority")},
+					{Name: "high-priority"},
 				},
 			},
 			labels:      []string{},
@@ -1171,7 +1171,7 @@ func TestIsInLabels(t *testing.T) {
 			name: "multiple target labels",
 			pr: &github.PullRequest{
 				Labels: []*github.Label{
-					{Name: github.Ptr("urgent")},
+					{Name: "urgent"},
 				},
 			},
 			labels:      []string{"high-priority", "urgent"},
@@ -1226,8 +1226,8 @@ func TestFindExistingComment(t *testing.T) {
 			name: "comment found",
 			comments: []*github.IssueComment{
 				{
-					ID:   github.Ptr[int64](1),
-					Body: github.Ptr("Codeowners approval required for this PR:\n- [ ] @user1"),
+					ID:   new(int64(1)),
+					Body: new("Codeowners approval required for this PR:\n- [ ] @user1"),
 				},
 			},
 			prefix:        "Codeowners approval required for this PR:",
@@ -1239,8 +1239,8 @@ func TestFindExistingComment(t *testing.T) {
 			name: "comment not found",
 			comments: []*github.IssueComment{
 				{
-					ID:   github.Ptr[int64](1),
-					Body: github.Ptr("Some other comment"),
+					ID:   new(int64(1)),
+					Body: new("Some other comment"),
 				},
 			},
 			prefix:        "Codeowners approval required for this PR:",
@@ -1252,8 +1252,8 @@ func TestFindExistingComment(t *testing.T) {
 			name: "comment too old",
 			comments: []*github.IssueComment{
 				{
-					ID:        github.Ptr[int64](1),
-					Body:      github.Ptr("Codeowners approval required for this PR:\n- [ ] @user1"),
+					ID:        new(int64(1)),
+					Body:      new("Codeowners approval required for this PR:\n- [ ] @user1"),
 					CreatedAt: &github.Timestamp{Time: time.Now().AddDate(0, 0, -6)}, // 6 days old
 				},
 			},
@@ -1267,8 +1267,8 @@ func TestFindExistingComment(t *testing.T) {
 			name: "comment within time range",
 			comments: []*github.IssueComment{
 				{
-					ID:        github.Ptr[int64](1),
-					Body:      github.Ptr("Codeowners approval required for this PR:\n- [ ] @user1"),
+					ID:        new(int64(1)),
+					Body:      new("Codeowners approval required for this PR:\n- [ ] @user1"),
 					CreatedAt: &github.Timestamp{Time: time.Now().AddDate(0, 0, -4)}, // 4 days old
 				},
 			},
@@ -1285,7 +1285,7 @@ func TestFindExistingComment(t *testing.T) {
 			mux, server, gh := mockServerAndClient(t)
 			defer server.Close()
 
-			gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+			gh.pr = &github.PullRequest{Number: new(123)}
 
 			// Mock the GitHub API endpoint
 			mux.HandleFunc("/repos/test-owner/test-repo/issues/123/comments", func(w http.ResponseWriter, r *http.Request) {
@@ -1346,7 +1346,7 @@ func TestUpdateComment(t *testing.T) {
 			mux, server, gh := mockServerAndClient(t)
 			defer server.Close()
 
-			gh.pr = &github.PullRequest{Number: github.Ptr(123)}
+			gh.pr = &github.PullRequest{Number: new(123)}
 
 			if tc.commentID != 0 {
 				// Mock the GitHub API endpoint
@@ -1397,11 +1397,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "admin user with bypass text",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:       github.Ptr[int64](123),
-					Body:     github.Ptr("🔓 Codeowners Bypass Approved by admin"),
-					State:    github.Ptr("APPROVED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("admin-user")},
+					ID:       new(int64(123)),
+					Body:     new("🔓 Codeowners Bypass Approved by admin"),
+					State:    new("APPROVED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1413,11 +1413,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "allowed user with bypass text",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:       github.Ptr[int64](124),
-					Body:     github.Ptr("Emergency bypass - codeowners bypass"),
-					State:    github.Ptr("APPROVED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("emergency-user")},
+					ID:       new(int64(124)),
+					Body:     new("Emergency bypass - codeowners bypass"),
+					State:    new("APPROVED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("emergency-user")},
 				},
 			},
 			allowedUsers: []string{"emergency-user"},
@@ -1429,11 +1429,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "non-admin user with bypass text",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:       github.Ptr[int64](125),
-					Body:     github.Ptr("codeowners bypass"),
-					State:    github.Ptr("APPROVED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("regular-user")},
+					ID:       new(int64(125)),
+					Body:     new("codeowners bypass"),
+					State:    new("APPROVED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("regular-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1445,11 +1445,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "admin user without bypass text",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:       github.Ptr[int64](126),
-					Body:     github.Ptr("LGTM"),
-					State:    github.Ptr("APPROVED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("admin-user")},
+					ID:       new(int64(126)),
+					Body:     new("LGTM"),
+					State:    new("APPROVED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1461,11 +1461,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "case insensitive bypass text",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:       github.Ptr[int64](127),
-					Body:     github.Ptr("CODEOWNERS BYPASS"),
-					State:    github.Ptr("APPROVED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("admin-user")},
+					ID:       new(int64(127)),
+					Body:     new("CODEOWNERS BYPASS"),
+					State:    new("APPROVED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1477,18 +1477,18 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "multiple reviews with one bypass",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:       github.Ptr[int64](128),
-					Body:     github.Ptr("LGTM"),
-					State:    github.Ptr("APPROVED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("regular-user")},
+					ID:       new(int64(128)),
+					Body:     new("LGTM"),
+					State:    new("APPROVED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("regular-user")},
 				},
 				{
-					ID:       github.Ptr[int64](129),
-					Body:     github.Ptr("codeowners bypass"),
-					State:    github.Ptr("APPROVED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("admin-user")},
+					ID:       new(int64(129)),
+					Body:     new("codeowners bypass"),
+					State:    new("APPROVED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1500,11 +1500,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "bypass text in a commented review",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:       github.Ptr[int64](140),
-					Body:     github.Ptr("codeowners bypass"),
-					State:    github.Ptr("COMMENTED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("admin-user")},
+					ID:       new(int64(140)),
+					Body:     new("codeowners bypass"),
+					State:    new("COMMENTED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1516,11 +1516,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "bypass text in a changes requested review",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:       github.Ptr[int64](141),
-					Body:     github.Ptr("codeowners bypass"),
-					State:    github.Ptr("CHANGES_REQUESTED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("admin-user")},
+					ID:       new(int64(141)),
+					Body:     new("codeowners bypass"),
+					State:    new("CHANGES_REQUESTED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1532,11 +1532,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "dismissed bypass approval",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:       github.Ptr[int64](142),
-					Body:     github.Ptr("codeowners bypass"),
-					State:    github.Ptr("DISMISSED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("admin-user")},
+					ID:       new(int64(142)),
+					Body:     new("codeowners bypass"),
+					State:    new("DISMISSED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1548,11 +1548,11 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "bypass approval of an older commit",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:       github.Ptr[int64](143),
-					Body:     github.Ptr("codeowners bypass"),
-					State:    github.Ptr("APPROVED"),
-					CommitID: github.Ptr("old-sha"),
-					User:     &github.User{Login: github.Ptr("admin-user")},
+					ID:       new(int64(143)),
+					Body:     new("codeowners bypass"),
+					State:    new("APPROVED"),
+					CommitID: new("old-sha"),
+					User:     &github.User{Login: new("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1564,18 +1564,18 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "later approval without bypass text replaces the bypass",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:       github.Ptr[int64](145),
-					Body:     github.Ptr("LGTM"),
-					State:    github.Ptr("APPROVED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("admin-user")},
+					ID:       new(int64(145)),
+					Body:     new("LGTM"),
+					State:    new("APPROVED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("admin-user")},
 				},
 				{
-					ID:       github.Ptr[int64](144),
-					Body:     github.Ptr("codeowners bypass"),
-					State:    github.Ptr("APPROVED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("admin-user")},
+					ID:       new(int64(144)),
+					Body:     new("codeowners bypass"),
+					State:    new("APPROVED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1587,18 +1587,18 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			name: "bypass approval of the head commit after an older approval",
 			reviews: []*github.PullRequestReview{
 				{
-					ID:       github.Ptr[int64](147),
-					Body:     github.Ptr("codeowners bypass"),
-					State:    github.Ptr("APPROVED"),
-					CommitID: github.Ptr(headSHA),
-					User:     &github.User{Login: github.Ptr("admin-user")},
+					ID:       new(int64(147)),
+					Body:     new("codeowners bypass"),
+					State:    new("APPROVED"),
+					CommitID: new(headSHA),
+					User:     &github.User{Login: new("admin-user")},
 				},
 				{
-					ID:       github.Ptr[int64](146),
-					Body:     github.Ptr("LGTM"),
-					State:    github.Ptr("APPROVED"),
-					CommitID: github.Ptr("old-sha"),
-					User:     &github.User{Login: github.Ptr("admin-user")},
+					ID:       new(int64(146)),
+					Body:     new("LGTM"),
+					State:    new("APPROVED"),
+					CommitID: new("old-sha"),
+					User:     &github.User{Login: new("admin-user")},
 				},
 			},
 			allowedUsers: []string{},
@@ -1621,7 +1621,7 @@ func TestContainsValidBypassApproval(t *testing.T) {
 			mux, server, gh := mockServerAndClient(t)
 			defer server.Close()
 
-			gh.pr = &github.PullRequest{Number: github.Ptr(123), Head: &github.PullRequestBranch{SHA: github.Ptr(headSHA)}}
+			gh.pr = &github.PullRequest{Number: new(123), Head: &github.PullRequestBranch{SHA: new(headSHA)}}
 			gh.reviews = tc.reviews
 
 			// Mock the admin permission check

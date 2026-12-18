@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/go-github/v89/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/multimediallc/codeowners-plus/internal/git"
 	gh "github.com/multimediallc/codeowners-plus/internal/github"
 	"github.com/multimediallc/codeowners-plus/pkg/codeowners"
@@ -87,10 +87,10 @@ func runApp(t *testing.T, repoDir, baseSHA, headSHA, approvalSHA string) (*Outpu
 	client := &realCheckApprovalsClient{
 		mockGitHubClient: &mockGitHubClient{
 			pr: &github.PullRequest{
-				Number: github.Ptr(1),
-				Base:   &github.PullRequestBranch{SHA: github.Ptr(baseSHA)},
-				Head:   &github.PullRequestBranch{SHA: github.Ptr(headSHA)},
-				User:   &github.User{Login: github.Ptr("author")},
+				Number: new(1),
+				Base:   &github.PullRequestBranch{SHA: new(baseSHA)},
+				Head:   &github.PullRequestBranch{SHA: new(headSHA)},
+				User:   &github.User{Login: new("author")},
 			},
 			currentApprovals: []*gh.CurrentApproval{{
 				GHLogin:   codeowners.NewSlug("@reviewer"),

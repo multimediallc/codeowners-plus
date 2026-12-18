@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-github/v89/github"
+	"github.com/google/go-github/v93/github"
 	owners "github.com/multimediallc/codeowners-plus/internal/config"
 	"github.com/multimediallc/codeowners-plus/internal/git"
 	gh "github.com/multimediallc/codeowners-plus/internal/github"
@@ -206,7 +206,7 @@ func (m *mockGitHubClient) InitPR(pr_id int) error {
 		return m.initPRError
 	}
 	if m.pr == nil {
-		m.pr = &github.PullRequest{Number: github.Ptr(pr_id)}
+		m.pr = &github.PullRequest{Number: new(pr_id)}
 	}
 	return nil
 }
@@ -238,7 +238,7 @@ func (m *mockGitHubClient) AddComment(comment string) error {
 	if m.comments == nil {
 		m.comments = make([]*github.IssueComment, 0)
 	}
-	m.comments = append(m.comments, &github.IssueComment{Body: github.Ptr(comment)})
+	m.comments = append(m.comments, &github.IssueComment{Body: new(comment)})
 	return nil
 }
 
@@ -561,8 +561,8 @@ func TestAddReviewStatusComment(t *testing.T) {
 			},
 			existingComments: []*github.IssueComment{
 				{
-					ID:   github.Ptr[int64](1),
-					Body: github.Ptr("Codeowners approval required for this PR:\n[ ] @user1"),
+					ID:   new(int64(1)),
+					Body: new("Codeowners approval required for this PR:\n[ ] @user1"),
 				},
 			},
 			expectUpdateComment: true,
