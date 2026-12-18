@@ -209,12 +209,15 @@ func (a *App) Run() (*OutputData, error) {
 		Base:       a.client.PR().Base.GetSHA(),
 		Head:       a.client.PR().Head.GetSHA(),
 		Dir:        a.config.RepoDir,
-		IgnoreDirs: conf.Ignore,
+		IgnoreDirs: git.CleanIgnorePatterns(conf.Ignore, a.config.WarningBuffer),
 	}
 
 	// Get the diff of the PR
 	a.printDebug("Getting diff for %s...%s\n", diffContext.Base, diffContext.Head)
 	var diffOpts []git.DiffOption
+	if conf.FetchOrphanedApproval {
+		diffOpts = append(diffOpts, git.WithFetchOrphanedRefs())
+	}
 	if conf.Hooks != nil && conf.Hooks.HunkFilter != "" {
 		hunkFilterPath, err := resolveHookPath(conf.Hooks.HunkFilter, a.config.Workspace)
 		if err != nil {
