@@ -2,19 +2,33 @@ package git
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"github.com/multimediallc/codeowners-plus/pkg/codeowners"
 	"github.com/sourcegraph/go-diff/diff"
 )
 
+const fetchTimeout = 60 * time.Second
+
+// git spawns a transport helper which inherits the pipe and outlives the kill.
+const transportHelperGrace = 2 * time.Second
+
 // gitCommandExecutor defines the interface for executing git commands
 type gitCommandExecutor interface {
 	execute(command string, args ...string) ([]byte, error)
+}
+
+type timeoutExecutor interface {
+	executeWithTimeout(timeout time.Duration, command string, args ...string) ([]byte, error)
 }
 
 // realGitExecutor implements GitCommandExecutor using os/exec
@@ -32,6 +46,19 @@ func (e *realGitExecutor) execute(command string, args ...string) ([]byte, error
 	return cmd.CombinedOutput()
 }
 
+func (e *realGitExecutor) executeWithTimeout(timeout time.Duration, command string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, command, args...)
+	cmd.Dir = e.dir
+	cmd.WaitDelay = transportHelperGrace
+	output, err := cmd.CombinedOutput()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return output, fmt.Errorf("%s timed out after %s", command, timeout)
+	}
+	return output, err
+}
+
 type Diff interface {
 	AllChanges() []codeowners.DiffFile
 	ChangesSince(ref string) ([]codeowners.DiffFile, error)
@@ -39,11 +66,12 @@ type Diff interface {
 }
 
 type GitDiff struct {
-	context    DiffContext
-	diff       []*diff.FileDiff
-	files      []codeowners.DiffFile
-	executor   gitCommandExecutor
-	hunkFilter HunkFilter
+	context           DiffContext
+	diff              []*diff.FileDiff
+	files             []codeowners.DiffFile
+	executor          gitCommandExecutor
+	fetchOrphanedRefs bool
+	hunkFilter        HunkFilter
 }
 
 type HunkText struct {
@@ -57,6 +85,13 @@ type HunkFilter func(ref string, files []HunkText) (map[string][]int, error)
 
 // DiffOption configures optional GitDiff behavior.
 type DiffOption func(*GitDiff)
+
+// WithFetchOrphanedRefs makes ChangesSince fetch a ref git cannot resolve locally and retry once.
+func WithFetchOrphanedRefs() DiffOption {
+	return func(gd *GitDiff) {
+		gd.fetchOrphanedRefs = true
+	}
+}
 
 // WithHunkFilter routes surviving hunks through filter before they reach an approval.
 func WithHunkFilter(filter HunkFilter) DiffOption {
@@ -104,6 +139,15 @@ func (gd *GitDiff) ChangesSince(ref string) ([]codeowners.DiffFile, error) {
 		IgnoreDirs: gd.context.IgnoreDirs,
 	}
 	olderDiff, err := getGitDiff(olderDiffContext, gd.executor)
+	if err != nil && gd.fetchOrphanedRefs && looksLikeObjectName(ref) && !gd.refResolvesLocally(ref) {
+		if fetchErr := gd.fetchRef(ref); fetchErr != nil {
+			err = fmt.Errorf("%w (fetching orphaned ref failed: %v)", err, fetchErr)
+		} else if retryDiff, retryErr := getGitDiff(olderDiffContext, gd.executor); retryErr != nil {
+			err = fmt.Errorf("%w (retry after fetching orphaned ref failed: %v)", err, retryErr)
+		} else {
+			olderDiff, err = retryDiff, nil
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get older diff: %w", err)
 	}
@@ -118,6 +162,40 @@ func (gd *GitDiff) ChangesSince(ref string) ([]codeowners.DiffFile, error) {
 		return nil, fmt.Errorf("failed to compute changes since: %w", err)
 	}
 	return diffFiles, nil
+}
+
+func looksLikeObjectName(ref string) bool {
+	if len(ref) < 7 || len(ref) > 64 {
+		return false
+	}
+	for i := 0; i < len(ref); i++ {
+		if c := ref[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// Only an unresolvable ref is worth a fetch; any other diff failure is not.
+func (gd *GitDiff) refResolvesLocally(ref string) bool {
+	_, err := gd.executor.execute("git", "cat-file", "-e", ref+"^{commit}")
+	return err == nil
+}
+
+// `git fetch` accepts --upload-pack, which names a command to run, so the ref goes after a `--`.
+func (gd *GitDiff) fetchRef(ref string) error {
+	args := []string{"fetch", "--no-tags", "origin", "--", ref}
+	run := gd.executor.execute
+	if executor, ok := gd.executor.(timeoutExecutor); ok {
+		run = func(command string, args ...string) ([]byte, error) {
+			return executor.executeWithTimeout(fetchTimeout, command, args...)
+		}
+	}
+	// git puts the reason on stderr; the exit status alone says nothing useful.
+	if output, err := run("git", args...); err != nil {
+		return fmt.Errorf("%s\n%s", err, output)
+	}
+	return nil
 }
 
 func (gd *GitDiff) Context() DiffContext {
@@ -363,16 +441,70 @@ func getGitDiff(data DiffContext, executor gitCommandExecutor) ([]*diff.FileDiff
 		return nil, err
 	}
 	gitDiff = slices.DeleteFunc(gitDiff, func(d *diff.FileDiff) bool {
-		fileName := diffToFilename(d)
-
-		for _, dir := range data.IgnoreDirs {
-			if strings.HasPrefix(fileName, dir) {
-				return true
-			}
-		}
-		return false
+		return isIgnored(diffToFilename(d), data.IgnoreDirs)
 	})
 	return gitDiff, nil
+}
+
+// CleanIgnorePatterns prepares the `ignore` config entries for matching against
+// diff paths. Surrounding whitespace is trimmed, any leading `/` or `./` is
+// stripped (diff paths are relative to the repository root) and repeated `/` are
+// collapsed; each change is reported to warn, as are invalid glob patterns. An
+// invalid pattern is kept: it can still match as a path prefix.
+func CleanIgnorePatterns(ignore []string, warn io.Writer) []string {
+	cleaned := make([]string, 0, len(ignore))
+	for _, pattern := range ignore {
+		trimmed := pattern
+		for {
+			next := stripLeadingRoot(strings.TrimSpace(trimmed))
+			if next == trimmed {
+				break
+			}
+			trimmed = next
+		}
+		for strings.Contains(trimmed, "//") {
+			trimmed = strings.ReplaceAll(trimmed, "//", "/")
+		}
+		if trimmed != pattern {
+			_, _ = fmt.Fprintf(warn, "WARNING: `ignore` entry %q cleaned to %q (surrounding whitespace, leading `/` or `./`, and repeated `/` are not used)\n", pattern, trimmed)
+		}
+		if trimmed == "" {
+			continue
+		}
+		if !doublestar.ValidatePattern(trimmed) {
+			_, _ = fmt.Fprintf(warn, "WARNING: Invalid glob pattern in `ignore` entry (only prefix matching applies): %s\n", trimmed)
+		}
+		cleaned = append(cleaned, trimmed)
+	}
+	return cleaned
+}
+
+// stripLeadingRoot removes every leading `/` and `./` from pattern.
+func stripLeadingRoot(pattern string) string {
+	for {
+		switch {
+		case strings.HasPrefix(pattern, "/"):
+			pattern = pattern[1:]
+		case strings.HasPrefix(pattern, "./"):
+			pattern = pattern[2:]
+		default:
+			return pattern
+		}
+	}
+}
+
+// isIgnored reports whether fileName matches an ignore entry, either as a path
+// prefix or as a doublestar glob pattern. Invalid patterns never match as globs.
+func isIgnored(fileName string, ignore []string) bool {
+	for _, pattern := range ignore {
+		if strings.HasPrefix(fileName, pattern) {
+			return true
+		}
+		if match, _ := doublestar.Match(pattern, fileName); match {
+			return true
+		}
+	}
+	return false
 }
 
 const (

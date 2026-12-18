@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/multimediallc/codeowners-plus/pkg/codeowners"
 	"github.com/sourcegraph/go-diff/diff"
@@ -30,6 +33,56 @@ func (e *mockGitExecutor) execute(command string, args ...string) ([]byte, error
 		return nil, e.err
 	}
 	return []byte(e.output), nil
+}
+
+type mockResult struct {
+	output string
+	err    error
+}
+
+type scriptedGitExecutor struct {
+	diffResults []mockResult
+	fetchResult mockResult
+	refResolves bool
+	calls       [][]string
+}
+
+func (e *scriptedGitExecutor) execute(command string, args ...string) ([]byte, error) {
+	e.calls = append(e.calls, append([]string{command}, args...))
+	res := e.fetchResult
+	if len(args) > 0 && args[0] == "cat-file" {
+		if e.refResolves {
+			return nil, nil
+		}
+		return nil, errors.New("not a valid object name")
+	}
+	if len(args) > 0 && args[0] == "diff" {
+		if len(e.diffResults) == 0 {
+			return nil, errors.New("unexpected git diff call")
+		}
+		res, e.diffResults = e.diffResults[0], e.diffResults[1:]
+	}
+	return []byte(res.output), res.err
+}
+
+type timeoutScriptedExecutor struct {
+	scriptedGitExecutor
+	timeouts []time.Duration
+}
+
+func (e *timeoutScriptedExecutor) executeWithTimeout(timeout time.Duration, command string, args ...string) ([]byte, error) {
+	e.timeouts = append(e.timeouts, timeout)
+	return e.execute(command, args...)
+}
+
+func (e *scriptedGitExecutor) fetchCalls() [][]string {
+	fetches := make([][]string, 0, len(e.calls))
+	for _, call := range e.calls {
+		if len(call) > 1 && call[1] == "fetch" {
+			fetches = append(fetches, call)
+		}
+	}
+	return fetches
 }
 
 func readFile(path string) ([]byte, error) {
@@ -215,6 +268,21 @@ index ghi..0000000
 				"file1.go": 1,
 			},
 		},
+		{
+			name: "ignore glob patterns",
+			context: DiffContext{
+				Base:       "main",
+				Head:       "feature",
+				Dir:        ".",
+				IgnoreDirs: []string{"**/file1.go"},
+			},
+			mockOutput:    sampleGitDiff,
+			expectedErr:   false,
+			expectedFiles: 1,
+			expectedHunks: map[string]int{
+				"file2.go": 1,
+			},
+		},
 	}
 
 	for _, tc := range tt {
@@ -255,6 +323,44 @@ index ghi..0000000
 				if len(file.Hunks) != expectedHunks {
 					t.Errorf("file %s: expected %d hunks, got %d", file.FileName, expectedHunks, len(file.Hunks))
 				}
+			}
+		})
+	}
+}
+
+func TestIsIgnored(t *testing.T) {
+	tt := []struct {
+		name     string
+		ignore   []string
+		fileName string
+		expected bool
+	}{
+		{name: "no ignore entries", ignore: nil, fileName: "file.go", expected: false},
+		{name: "directory prefix", ignore: []string{"ignored/"}, fileName: "ignored/a/file.go", expected: true},
+		{name: "partial name prefix", ignore: []string{"file1"}, fileName: "file1.go", expected: true},
+		{name: "exact file path", ignore: []string{"a/build.gradle"}, fileName: "a/build.gradle", expected: true},
+		{name: "no prefix or glob match", ignore: []string{"ignored/"}, fileName: "src/ignored/file.go", expected: false},
+		{name: "globstar matches at any depth", ignore: []string{"**/build.gradle"}, fileName: "a/b/build.gradle", expected: true},
+		{name: "globstar matches at the root", ignore: []string{"**/build.gradle"}, fileName: "build.gradle", expected: true},
+		{name: "globstar does not match a longer name", ignore: []string{"**/build.gradle"}, fileName: "a/build.gradle.kts", expected: false},
+		{name: "star does not cross directories", ignore: []string{"*/build.gradle"}, fileName: "a/b/build.gradle", expected: false},
+		{name: "trailing globstar matches everything below", ignore: []string{"**/generated/**"}, fileName: "pkg/generated/x/y.go", expected: true},
+		{name: "brace alternatives", ignore: []string{"**/build.gradle{,.kts}"}, fileName: "a/build.gradle.kts", expected: true},
+		{name: "any entry matching is enough", ignore: []string{"docs/", "**/*.pb.go"}, fileName: "api/v1/service.pb.go", expected: true},
+		{name: "invalid pattern does not match", ignore: []string{"a/[b"}, fileName: "a/b", expected: false},
+		{name: "directory glob needs trailing globstar", ignore: []string{"**/generated"}, fileName: "pkg/generated/x.go", expected: false},
+		{name: "directory glob with trailing slash needs trailing globstar", ignore: []string{"*/"}, fileName: "go.mod", expected: false},
+		{name: "brace directories with trailing globstar", ignore: []string{"{docs,build}/**"}, fileName: "build/out/x.js", expected: true},
+		{name: "lone star does not reach into subdirectories", ignore: []string{"*"}, fileName: "internal/app/app.go", expected: false},
+		{name: "lone star matches root files", ignore: []string{"*"}, fileName: "go.mod", expected: true},
+		{name: "trailing star does not reach into subdirectories", ignore: []string{"src/*"}, fileName: "src/a/b.go", expected: false},
+		{name: "trailing star matches direct children", ignore: []string{"src/*"}, fileName: "src/b.go", expected: true},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isIgnored(tc.fileName, tc.ignore); got != tc.expected {
+				t.Errorf("isIgnored(%q, %q) = %v, expected %v", tc.fileName, tc.ignore, got, tc.expected)
 			}
 		})
 	}
@@ -352,6 +458,226 @@ index abc..def 100644
 				}
 			}
 		})
+	}
+}
+
+func TestFetchRefSurfacesGitOutput(t *testing.T) {
+	executor := &scriptedGitExecutor{
+		diffResults: []mockResult{{output: sampleGitDiff}, {err: errors.New("fatal: bad object deadbeef")}},
+		fetchResult: mockResult{output: "fatal: remote error: upload-pack not permitted", err: errors.New("exit status 128")},
+	}
+	diff, err := NewDiffWithExecutor(DiffContext{Base: "main", Head: "feature", Dir: "."}, executor, WithFetchOrphanedRefs())
+	if err != nil {
+		t.Fatalf("failed to create initial diff: %v", err)
+	}
+
+	_, err = diff.ChangesSince("deadbeefdeadbeefdeadbeefdeadbeefdeadbeef")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "upload-pack not permitted") {
+		t.Errorf("expected git's own reason to reach the caller, got %v", err)
+	}
+}
+
+func TestChangesSinceFetchOrphanedRef(t *testing.T) {
+	const olderDiff = `diff --git a/file1.go b/file1.go
+index abc..def 100644
+--- a/file1.go
++++ b/file1.go
+@@ -5,0 +6 @@ func Example() {
++       fmt.Println("Old change")`
+
+	diffFailure := errors.New("fatal: bad object deadbeef")
+	retryFailure := errors.New("fatal: ambiguous argument 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef'")
+	fetchFailure := errors.New("fatal: could not read from remote")
+
+	tt := []struct {
+		name               string
+		fetchOrphanedRefs  bool
+		refResolves        bool
+		ref                string
+		olderDiffResults   []mockResult
+		fetchResult        mockResult
+		expectedErr        error // the error the caller must see as the cause
+		alsoInErr          error // secondary error which must stay visible
+		expectedFetchCalls int
+		expectedFiles      int
+	}{
+		{
+			name:               "older diff succeeds, no fetch attempted",
+			fetchOrphanedRefs:  true,
+			olderDiffResults:   []mockResult{{output: olderDiff}},
+			expectedFetchCalls: 0,
+			expectedFiles:      2,
+		},
+		{
+			name:               "fetch recovers the orphaned ref",
+			fetchOrphanedRefs:  true,
+			olderDiffResults:   []mockResult{{err: diffFailure}, {output: olderDiff}},
+			expectedFetchCalls: 1,
+			expectedFiles:      2,
+		},
+		{
+			name:               "fetch fails",
+			fetchOrphanedRefs:  true,
+			olderDiffResults:   []mockResult{{err: diffFailure}},
+			fetchResult:        mockResult{err: fetchFailure},
+			expectedErr:        diffFailure,
+			alsoInErr:          fetchFailure,
+			expectedFetchCalls: 1,
+		},
+		{
+			name:               "retry after fetch still fails",
+			fetchOrphanedRefs:  true,
+			olderDiffResults:   []mockResult{{err: diffFailure}, {err: retryFailure}},
+			expectedErr:        diffFailure,
+			alsoInErr:          retryFailure,
+			expectedFetchCalls: 1,
+		},
+		{
+			name:               "disabled, no fetch attempted",
+			fetchOrphanedRefs:  false,
+			olderDiffResults:   []mockResult{{err: diffFailure}},
+			expectedErr:        diffFailure,
+			expectedFetchCalls: 0,
+		},
+		{
+			name:               "ref is not an object name, so nothing is fetched",
+			fetchOrphanedRefs:  true,
+			ref:                "refs/heads/main:refs/heads/injected",
+			olderDiffResults:   []mockResult{{err: diffFailure}},
+			expectedErr:        diffFailure,
+			expectedFetchCalls: 0,
+		},
+		{
+			name:               "empty ref is never fetched",
+			fetchOrphanedRefs:  true,
+			ref:                "",
+			olderDiffResults:   []mockResult{{err: diffFailure}},
+			expectedErr:        diffFailure,
+			expectedFetchCalls: 0,
+		},
+		{
+			name:               "ref resolves locally, so the diff failed for another reason",
+			fetchOrphanedRefs:  true,
+			refResolves:        true,
+			olderDiffResults:   []mockResult{{err: diffFailure}},
+			expectedErr:        diffFailure,
+			expectedFetchCalls: 0,
+		},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			executor := &scriptedGitExecutor{
+				diffResults: append([]mockResult{{output: sampleGitDiff}}, tc.olderDiffResults...),
+				fetchResult: tc.fetchResult,
+				refResolves: tc.refResolves,
+			}
+
+			var opts []DiffOption
+			if tc.fetchOrphanedRefs {
+				opts = append(opts, WithFetchOrphanedRefs())
+			}
+			context := DiffContext{Base: "main", Head: "feature", Dir: "."}
+			diff, err := NewDiffWithExecutor(context, executor, opts...)
+			if err != nil {
+				t.Fatalf("failed to create initial diff: %v", err)
+			}
+
+			ref := tc.ref
+			if ref == "" && tc.name != "empty ref is never fetched" {
+				ref = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+			}
+			changes, err := diff.ChangesSince(ref)
+
+			fetches := executor.fetchCalls()
+			if len(fetches) != tc.expectedFetchCalls {
+				t.Errorf("expected %d fetch calls, got %d", tc.expectedFetchCalls, len(fetches))
+			}
+			for _, fetch := range fetches {
+				want := []string{"git", "fetch", "--no-tags", "origin", "--", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"}
+				if !slices.Equal(fetch, want) {
+					t.Errorf("expected fetch command %v, got %v", want, fetch)
+				}
+			}
+
+			if tc.expectedErr != nil {
+				if err == nil {
+					t.Fatal("expected error but got none")
+				}
+				wantPrefix := "failed to get older diff: diff Error: " + tc.expectedErr.Error()
+				if !strings.HasPrefix(err.Error(), wantPrefix) {
+					t.Errorf("expected error to start with %q, got %v", wantPrefix, err)
+				}
+				if tc.alsoInErr != nil && !strings.Contains(err.Error(), tc.alsoInErr.Error()) {
+					t.Errorf("expected %q to stay visible, got %v", tc.alsoInErr, err)
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(changes) != tc.expectedFiles {
+				t.Errorf("expected %d files, got %d", tc.expectedFiles, len(changes))
+			}
+		})
+	}
+}
+
+func TestChangesSinceFetchIsBounded(t *testing.T) {
+	const olderDiff = `diff --git a/file1.go b/file1.go
+index abc..def 100644
+--- a/file1.go
++++ b/file1.go
+@@ -5,0 +6 @@ func Example() {
++       fmt.Println("Old change")`
+
+	executor := &timeoutScriptedExecutor{
+		scriptedGitExecutor: scriptedGitExecutor{
+			diffResults: []mockResult{
+				{output: sampleGitDiff},
+				{err: errors.New("fatal: bad object deadbeef")},
+				{output: olderDiff},
+			},
+		},
+	}
+
+	context := DiffContext{Base: "main", Head: "feature", Dir: "."}
+	diff, err := NewDiffWithExecutor(context, executor, WithFetchOrphanedRefs())
+	if err != nil {
+		t.Fatalf("failed to create initial diff: %v", err)
+	}
+	if _, err := diff.ChangesSince("deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(executor.timeouts) != 1 {
+		t.Fatalf("expected 1 bounded command, got %d", len(executor.timeouts))
+	}
+	if executor.timeouts[0] != fetchTimeout {
+		t.Errorf("expected the fetch to be bounded by %s, got %s", fetchTimeout, executor.timeouts[0])
+	}
+}
+
+func TestExecuteWithTimeout(t *testing.T) {
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("sleep not available")
+	}
+	executor := newRealGitExecutor(".")
+
+	if _, err := executor.executeWithTimeout(time.Minute, "sleep", "0"); err != nil {
+		t.Errorf("unexpected error for a command within the timeout: %v", err)
+	}
+
+	_, err := executor.executeWithTimeout(10*time.Millisecond, "sleep", "30")
+	if err == nil {
+		t.Fatal("expected an error when the command outlives the timeout")
+	}
+	if !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("expected a timeout error, got %v", err)
 	}
 }
 
@@ -847,5 +1173,44 @@ func TestDiffOfDiffs(t *testing.T) {
 				t.Errorf("Expected end %d, got %d", h2.End, h.End)
 			}
 		}
+	}
+}
+
+func TestCleanIgnorePatterns(t *testing.T) {
+	tt := []struct {
+		name         string
+		ignore       []string
+		expected     []string
+		wantWarnings []string
+	}{
+		{name: "nil", ignore: nil, expected: []string{}},
+		{name: "unchanged entries", ignore: []string{"docs/", "**/*.pb.go"}, expected: []string{"docs/", "**/*.pb.go"}},
+		{name: "leading slash stripped", ignore: []string{"/vendor/**"}, expected: []string{"vendor/**"}, wantWarnings: []string{"cleaned to"}},
+		{name: "leading dot slash stripped", ignore: []string{"./build/"}, expected: []string{"build/"}, wantWarnings: []string{"cleaned to"}},
+		{name: "bare slash dropped", ignore: []string{"/"}, expected: []string{}, wantWarnings: []string{"cleaned to"}},
+		{name: "repeated leading prefixes stripped", ignore: []string{"/./foo", "././foo", "//x"}, expected: []string{"foo", "foo", "x"}, wantWarnings: []string{"cleaned to"}},
+		{name: "surrounding whitespace trimmed", ignore: []string{" docs/ "}, expected: []string{"docs/"}, wantWarnings: []string{"cleaned to"}},
+		{name: "blank entry dropped", ignore: []string{"   "}, expected: []string{}, wantWarnings: []string{"cleaned to"}},
+		{name: "whitespace after leading slash trimmed", ignore: []string{"/ docs"}, expected: []string{"docs"}, wantWarnings: []string{"cleaned to"}},
+		{name: "repeated slashes collapsed", ignore: []string{"docs//", "a///b/**"}, expected: []string{"docs/", "a/b/**"}, wantWarnings: []string{"cleaned to"}},
+		{name: "invalid glob kept with warning", ignore: []string{"gen/[a-z*.go"}, expected: []string{"gen/[a-z*.go"}, wantWarnings: []string{"Invalid glob pattern"}},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			var warn strings.Builder
+			got := CleanIgnorePatterns(tc.ignore, &warn)
+			if !slices.Equal(got, tc.expected) {
+				t.Errorf("CleanIgnorePatterns(%q) = %q, expected %q", tc.ignore, got, tc.expected)
+			}
+			for _, w := range tc.wantWarnings {
+				if !strings.Contains(warn.String(), w) {
+					t.Errorf("expected warning containing %q, got %q", w, warn.String())
+				}
+			}
+			if len(tc.wantWarnings) == 0 && warn.Len() > 0 {
+				t.Errorf("expected no warnings, got %q", warn.String())
+			}
+		})
 	}
 }
