@@ -10,7 +10,7 @@ require (
 	github.com/google/go-github/v93 v93.0.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/sourcegraph/go-diff v0.11.0
-	github.com/urfave/cli/v3 v3.14.0
+	github.com/urfave/cli/v3 v3.15.0
 )
 
 require (
