@@ -916,3 +916,72 @@ func TestGitFileRepository(t *testing.T) {
 		t.Errorf("isGitRepo() = true without a .git entry, want false")
 	}
 }
+
+func writeIgnoreConfig(t *testing.T, repo string, ignore string) {
+	t.Helper()
+	config := "ignore = " + ignore + "\n"
+	if err := os.WriteFile(filepath.Join(repo, "codeowners.toml"), []byte(config), 0644); err != nil {
+		t.Fatalf("Failed to write codeowners.toml: %v", err)
+	}
+}
+
+func TestWalkRepoFilesHonorsIgnore(t *testing.T) {
+	testRepo, cleanup := setupTestRepo(t)
+	defer cleanup()
+	writeIgnoreConfig(t, testRepo, `["unowned2", "**/*.test.js", "codeowners.toml"]`)
+
+	files, err := walkRepoFiles(testRepo)
+	if err != nil {
+		t.Fatalf("walkRepoFiles() error = %v", err)
+	}
+	gotFiles := f.Map(files, func(f codeowners.DiffFile) string { return f.FileName })
+
+	for _, ignored := range []string{"unowned2/file3.txt", "tests/some.test.js", "codeowners.toml"} {
+		if slices.Contains(gotFiles, ignored) {
+			t.Errorf("walkRepoFiles() returned ignored file %s", ignored)
+		}
+	}
+	if !slices.Contains(gotFiles, "tests/some.test.go") {
+		t.Errorf("walkRepoFiles() dropped tests/some.test.go, which is not ignored")
+	}
+}
+
+func TestFileOwnerHonorsIgnore(t *testing.T) {
+	testRepo, cleanup := setupTestRepo(t)
+	defer cleanup()
+	writeIgnoreConfig(t, testRepo, `["internal/"]`)
+
+	output := captureStdout(t, func() {
+		if err := fileOwner(testRepo, []string{"internal/util.go", "./internal/util.go", "main.go"}, FormatJSON); err != nil {
+			t.Fatalf("fileOwner() error = %v", err)
+		}
+	})
+	var got map[string]Target
+	if err := json.Unmarshal([]byte(output), &got); err != nil {
+		t.Fatalf("Failed to parse output %q: %v", output, err)
+	}
+	for _, target := range []string{"internal/util.go", "./internal/util.go"} {
+		owners, ok := got[target]
+		if !ok {
+			t.Errorf("output has no entry for %s", target)
+		}
+		if len(owners.Required) != 0 {
+			t.Errorf("ignored file %s has required owners %v", target, owners.Required)
+		}
+	}
+	if owners := got["main.go"].Required; len(owners) == 0 {
+		t.Errorf("main.go lost its owners")
+	}
+}
+
+func captureStdout(t *testing.T, run func()) string {
+	t.Helper()
+	old := os.Stdout
+	r, w, _ := os.Pipe()
+	os.Stdout = w
+	run()
+	_ = w.Close()
+	os.Stdout = old
+	out, _ := io.ReadAll(r)
+	return string(out)
+}

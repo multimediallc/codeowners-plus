@@ -441,7 +441,7 @@ func getGitDiff(data DiffContext, executor gitCommandExecutor) ([]*diff.FileDiff
 		return nil, err
 	}
 	gitDiff = slices.DeleteFunc(gitDiff, func(d *diff.FileDiff) bool {
-		return isIgnored(diffToFilename(d), data.IgnoreDirs)
+		return IsIgnored(diffToFilename(d), data.IgnoreDirs)
 	})
 	return gitDiff, nil
 }
@@ -493,9 +493,9 @@ func stripLeadingRoot(pattern string) string {
 	}
 }
 
-// isIgnored reports whether fileName matches an ignore entry, either as a path
+// IsIgnored reports whether fileName matches an ignore entry, either as a path
 // prefix or as a doublestar glob pattern. Invalid patterns never match as globs.
-func isIgnored(fileName string, ignore []string) bool {
+func IsIgnored(fileName string, ignore []string) bool {
 	for _, pattern := range ignore {
 		if strings.HasPrefix(fileName, pattern) {
 			return true

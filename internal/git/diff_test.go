@@ -359,8 +359,8 @@ func TestIsIgnored(t *testing.T) {
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := isIgnored(tc.fileName, tc.ignore); got != tc.expected {
-				t.Errorf("isIgnored(%q, %q) = %v, expected %v", tc.fileName, tc.ignore, got, tc.expected)
+			if got := IsIgnored(tc.fileName, tc.ignore); got != tc.expected {
+				t.Errorf("IsIgnored(%q, %q) = %v, expected %v", tc.fileName, tc.ignore, got, tc.expected)
 			}
 		})
 	}
