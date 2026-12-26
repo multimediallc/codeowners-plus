@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/boyter/gocodewalker"
+	owners "github.com/multimediallc/codeowners-plus/internal/config"
+	"github.com/multimediallc/codeowners-plus/internal/git"
 	"github.com/multimediallc/codeowners-plus/pkg/codeowners"
 	f "github.com/multimediallc/codeowners-plus/pkg/functional"
 	"github.com/urfave/cli/v3"
@@ -220,8 +222,22 @@ func main() {
 	}
 }
 
-// walkRepoFiles walks the git repository and returns a slice of files.
+// ignorePatterns returns the cleaned `ignore` entries of the repository's codeowners.toml.
+func ignorePatterns(repo string) ([]string, error) {
+	conf, err := owners.ReadConfig(repo, nil)
+	if err != nil {
+		return nil, fmt.Errorf("error reading codeowners.toml: %s", err)
+	}
+	return git.CleanIgnorePatterns(conf.Ignore, os.Stderr), nil
+}
+
+// walkRepoFiles walks the git repository and returns a slice of files,
+// leaving out the files codeowners.toml ignores.
 func walkRepoFiles(repo string) ([]codeowners.DiffFile, error) {
+	ignore, err := ignorePatterns(repo)
+	if err != nil {
+		return nil, err
+	}
 	fileListQueue := make(chan *gocodewalker.File, 100)
 	walker := gocodewalker.NewFileWalker(repo, fileListQueue)
 	walker.IncludeHidden = true
@@ -239,6 +255,9 @@ func walkRepoFiles(repo string) ([]codeowners.DiffFile, error) {
 	files := make([]codeowners.DiffFile, 0)
 	for f := range fileListQueue {
 		file := stripRoot(repo, f.Location)
+		if git.IsIgnored(file, ignore) {
+			continue
+		}
 		files = append(files, codeowners.DiffFile{FileName: file})
 	}
 
@@ -430,10 +449,18 @@ func fileOwner(repo string, targets []string, format OutputFormat) error {
 		}
 	}
 
-	// Create diff files for all targets
-	diffFiles := make([]codeowners.DiffFile, len(targets))
-	for i, target := range targets {
-		diffFiles[i] = codeowners.DiffFile{FileName: target}
+	ignore, err := ignorePatterns(repo)
+	if err != nil {
+		return err
+	}
+
+	// Create diff files for all targets; ignored files have no owners, as in the check
+	diffFiles := make([]codeowners.DiffFile, 0, len(targets))
+	for _, target := range targets {
+		if git.IsIgnored(target, ignore) {
+			continue
+		}
+		diffFiles = append(diffFiles, codeowners.DiffFile{FileName: target})
 	}
 
 	ownersMap, err := codeowners.New(repo, diffFiles, &codeowners.FilesystemReader{}, io.Discard)
