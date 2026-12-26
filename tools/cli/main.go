@@ -457,7 +457,7 @@ func fileOwner(repo string, targets []string, format OutputFormat) error {
 	// Create diff files for all targets; ignored files have no owners, as in the check
 	diffFiles := make([]codeowners.DiffFile, 0, len(targets))
 	for _, target := range targets {
-		if git.IsIgnored(target, ignore) {
+		if git.IsIgnored(filepath.ToSlash(filepath.Clean(target)), ignore) {
 			continue
 		}
 		diffFiles = append(diffFiles, codeowners.DiffFile{FileName: target})

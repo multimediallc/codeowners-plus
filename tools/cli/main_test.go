@@ -949,10 +949,10 @@ func TestWalkRepoFilesHonorsIgnore(t *testing.T) {
 func TestFileOwnerHonorsIgnore(t *testing.T) {
 	testRepo, cleanup := setupTestRepo(t)
 	defer cleanup()
-	writeIgnoreConfig(t, testRepo, `["**/util.go"]`)
+	writeIgnoreConfig(t, testRepo, `["internal/"]`)
 
 	output := captureStdout(t, func() {
-		if err := fileOwner(testRepo, []string{"internal/util.go", "main.go"}, FormatJSON); err != nil {
+		if err := fileOwner(testRepo, []string{"internal/util.go", "./internal/util.go", "main.go"}, FormatJSON); err != nil {
 			t.Fatalf("fileOwner() error = %v", err)
 		}
 	})
@@ -960,8 +960,14 @@ func TestFileOwnerHonorsIgnore(t *testing.T) {
 	if err := json.Unmarshal([]byte(output), &got); err != nil {
 		t.Fatalf("Failed to parse output %q: %v", output, err)
 	}
-	if owners := got["internal/util.go"].Required; len(owners) != 0 {
-		t.Errorf("ignored file internal/util.go has required owners %v", owners)
+	for _, target := range []string{"internal/util.go", "./internal/util.go"} {
+		owners, ok := got[target]
+		if !ok {
+			t.Errorf("output has no entry for %s", target)
+		}
+		if len(owners.Required) != 0 {
+			t.Errorf("ignored file %s has required owners %v", target, owners.Required)
+		}
 	}
 	if owners := got["main.go"].Required; len(owners) == 0 {
 		t.Errorf("main.go lost its owners")
